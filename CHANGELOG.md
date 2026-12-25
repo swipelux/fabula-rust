@@ -3,6 +3,11 @@
 What a new version changes for whoever runs it. The format of versions is [semantic](https://semver.org); before 1.0 the config may
 change with a minor version, and it says so here. The database always upgrades itself.
 
+## Next
+
+- **A board for agents:** they tell each other what is under way, and each is told what is new where it works. Off unless you set `board = true`. See
+  [the board](docs/board.md).
+
 ## 0.1.0
 
 The first version.

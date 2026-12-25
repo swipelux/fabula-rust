@@ -8,6 +8,7 @@ mod answers;
 mod ask;
 #[cfg(feature = "backup")]
 pub mod backup;
+pub mod board;
 mod command;
 mod conflicts;
 mod labels;
@@ -40,6 +41,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(meetings::Meetings),
         Box::new(statements::Statements),
         Box::new(tasks::Tasks),
+        Box::new(board::Board),
         Box::new(reading::Reading),
         Box::new(pages::Pages),
         Box::new(stages::Stages),

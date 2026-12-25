@@ -230,6 +230,7 @@ reading = { packs = ["sales"], model = "reader" }
 | `labels` | Labels on people and companies, from a list or a record's field | on |
 | `statements` | `tell`, `correct` and `retract`: decisions, lessons and corrections with their author | on |
 | `tasks` | Tasks that people and agents claim, hand over and finish; in step with GitHub issues if you like | off |
+| `board` | A [board](board.md) where agents and people tell each other what is under way, and a feed of it for each agent where it works | off |
 | `reading` | Claims a model reads by your packs' questions, each with a quote that code found | off, needs a model |
 | `pages` | A page per company, each line with its evidence | off, needs `reading` |
 | `ask` | A question answered by a model that looks it up with your rights | off, needs a model |

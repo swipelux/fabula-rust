@@ -3,6 +3,7 @@
 
 mod ask;
 mod eval;
+mod hook;
 mod manage;
 mod run;
 
@@ -125,6 +126,8 @@ enum Command {
         #[arg(long = "as", env = "FABULA_AS")]
         who: Option<String>,
     },
+    /// Started by Claude Code or Codex at each step of an agent: tells it what is new on the board where it works. See docs/board.md.
+    Hook(hook::Hook),
     /// Measure search and reading against questions whose answers are known. See examples/eval.
     Eval {
         questions: PathBuf,
@@ -145,7 +148,14 @@ enum Command {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|error| {
+        // The code of a wrong word is 2, and there a client takes a hook's 2 for a refusal: it would throw away what its person wrote.
+        if std::env::args().skip(1).any(|word| word == "hook") && error.use_stderr() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        error.exit()
+    });
     log(matches!(cli.command, Command::Run { .. }));
     match go(cli) {
         Ok(true) => ExitCode::SUCCESS,
@@ -196,6 +206,10 @@ fn go(cli: Cli) -> Result<bool> {
     if let Command::Restore { file, key, to } = &cli.command {
         return manage::restore(file, key, to.as_deref()).map(|()| true);
     }
+    if let Command::Hook(hook) = &cli.command {
+        hook::run(hook);
+        return Ok(true);
+    }
     let mut config = Config::load(&cli.config)?;
     config.asks_nobody = asks_nobody(&cli.command);
     if matches!(cli.command, Command::Modules) {
@@ -223,6 +237,7 @@ fn go(cli: Cli) -> Result<bool> {
         | Command::Adapters { .. }
         | Command::Modules
         | Command::BackupKey { .. }
-        | Command::Restore { .. } => Ok(true),
+        | Command::Restore { .. }
+        | Command::Hook(_) => Ok(true),
     }
 }

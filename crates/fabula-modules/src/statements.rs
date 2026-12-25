@@ -62,9 +62,9 @@ impl Module for Statements {
         registry.tool(
             Tool::new(
                 "retract",
-                "Takes back something you told or corrected, or a task you added. A person may also take back what an agent wrote.",
+                "Takes back something you told or corrected, or a task or a post you made. A person may also take back what an agent wrote.",
                 json!({ "type": "object", "additionalProperties": false, "required": ["id", "why"], "properties": {
-                    "id": { "type": "string", "description": "The id of the claim or the task" }, "why": { "type": "string" }
+                    "id": { "type": "string", "description": "The id of the claim, the task or the post" }, "why": { "type": "string" }
                 } }),
                 retract,
             )
