@@ -1,0 +1,19 @@
+# The releases of one repository: `vars = { repo = "owner/name" }`. A public one needs no token.
+base = "https://api.github.com"
+headers = { accept = "application/vnd.github+json" }
+
+[[streams]]
+name = "releases"
+path = "/repos/{repo}/releases"
+query = { per_page = "100" }
+paging = { kind = "link" }
+leave_out = ["assets", "reactions", "author"]
+
+[streams.document]
+kind = "text"
+channel = "release"
+title = "{name}"
+url = "{html_url}"
+at = "published_at"
+text = ["body"]
+fields = { tag = "tag_name", prerelease = "prerelease" }

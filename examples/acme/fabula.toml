@@ -1,0 +1,62 @@
+# A made-up company. In this folder: `fabula collect`, then `fabula search dome --as ann`.
+packs = ["sales"]
+
+[company]
+name = "Acme Telescopes"
+about = "We build and service telescopes for observatories and schools."
+domains = ["acme.example"]
+
+[people.ann]
+email = "ann@acme.example"
+audiences = ["owners"]
+
+[people.ben]
+email = "ben@acme.example"
+
+[agents.helper]
+acts_for = "ben"
+
+[sources.calls]
+adapter = "folder"
+audience = "everyone"
+config = { path = "calls", channel = "call" }
+
+# Mails and invoices as files. Your own come from `gmail`, `imap` and a recipe such as `stripe`: see docs/sources.md.
+[sources.mail]
+adapter = "folder"
+audience = "everyone"
+config = { path = "mail" }
+
+[sources.billing]
+adapter = "folder"
+audience = "everyone"
+config = { path = "billing" }
+
+[sources.notes]
+adapter = "folder"
+audience = "everyone"
+config = { path = "notes" }
+
+[sources.crm]
+adapter = "process"
+audience = "everyone"
+config = { command = ["python3", "../adapter-python/adapter.py"], config = { file = "../adapter-python/records.jsonl" } }
+
+# Whoever invests in us is the owners' business.
+[[visibility.rules]]
+when = { label = "investor" }
+audience = "owners"
+
+[modules]
+tasks = true
+stages = true
+snapshot = true
+
+[modules.labels]
+list = { investor = ["domain:harbourcapital.example"] }
+
+[[modules.labels.rules]]
+label = "customer"
+source = "crm"
+field = "stage"
+is = ["won"]

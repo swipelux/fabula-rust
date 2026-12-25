@@ -1,0 +1,52 @@
+# Fabula's config. `fabula check` tries it, `fabula modules` and `fabula adapters` say what else there is.
+
+# Built-in question packs: "base", "sales". Your own go in packs/<name>/ beside this file.
+packs = ["base"]
+
+[company]
+name = {name}
+# One or two sentences a model reads before every question.
+about = ""
+domains = [{domain}]
+languages = ["en"]
+
+# Everyone here is in the audience `everyone`. Name more audiences to share less.
+[people.{person}]
+email = {email}
+audiences = ["owners"]
+
+# [agents.helper]
+# acts_for = "{person}"
+
+# Texts and calls as files. A call begins with who took part, see docs/sources.md:
+#   ---
+#   title: First call
+#   date: 2026-01-31
+#   participants: Ann Lee <ann@acme.example>, Vic Reed <vic@fund.example>
+#   ---
+#   Ann: Hello.
+[sources.notes]
+adapter = "folder"
+every = "1m"
+audience = "everyone"
+config = { path = "notes" }
+
+# [sources.code]
+# adapter = "github"
+# audience = "everyone"
+# config = { repos = ["owner/name"] }
+# secrets = { token = "env:GITHUB_TOKEN" }
+
+# A model answers questions about each conversation and writes pages. Turn it on with `reading` and `pages` below.
+# [models.reader]
+# provider = "anthropic"            # or "openai", also for local servers: url = "http://127.0.0.1:11434/v1"
+# model = "claude-opus-5-6"
+# key = "env:ANTHROPIC_API_KEY"
+# calls_per_day = 200               # what is left waits for the next day. 500 unless you say
+
+[modules]
+search = true
+tasks = false
+# reading = { model = "reader" }
+# pages = { model = "reader" }
+# ask = { model = "reader" }

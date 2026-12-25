@@ -1,0 +1,81 @@
+about = "Selling to companies: needs, money, rivals and objections"
+extends = ["base"]
+
+[[questions]]
+id = "uses_now"
+ask = "What does the other party use today for what we sell?"
+guide = "The product's or provider's name. One answer per name."
+many = true
+said_by = "them"
+
+[[questions]]
+id = "considers"
+ask = "Which other providers is the other party comparing us with?"
+guide = "The name only. One answer per name."
+many = true
+said_by = "them"
+
+[[questions]]
+id = "price_reaction"
+ask = "How did the other party react to our price?"
+guide = "Only a reaction to a price of ours that was named."
+values = ["accepted", "negotiating", "too high"]
+said_by = "them"
+
+[[questions]]
+id = "objection"
+ask = "What keeps the other party from going ahead?"
+guide = "The reason, in one short sentence. One answer per reason."
+many = true
+said_by = "them"
+
+[[questions]]
+id = "budget"
+ask = "What budget or price does the other party name as its own limit?"
+guide = "As they said it, with the currency."
+said_by = "them"
+
+[[questions]]
+id = "decides"
+ask = "Who decides on the other side?"
+guide = "The name or the role."
+said_by = "them"
+
+[[questions]]
+id = "found_us"
+ask = "How did the other party hear about us?"
+guide = "The person, event, site or campaign."
+said_by = "them"
+
+# How far a company got. Your own systems know best when someone became a customer: label them (see [modules.labels]), or put a
+# ladder of your own in a pack, which then replaces this one.
+[[stages]]
+id = "talked"
+title = "They talked with us"
+when = [{ channels = ["call", "mail", "chat"], spoke = true }]
+
+[[stages]]
+id = "has_need"
+title = "They said what they want"
+when = [{ topic = "wants" }]
+
+[[stages]]
+id = "price"
+title = "We are talking about the price"
+when = [{ topic = "price_reaction" }, { topic = "budget" }]
+
+[[stages]]
+id = "agreed"
+title = "They accepted the price"
+when = [{ topic = "price_reaction", is = ["accepted"] }]
+
+[[stages]]
+id = "customer"
+title = "Customer"
+when = [{ label = "customer" }]
+
+[[stages]]
+id = "lost"
+title = "Lost"
+ends = true
+when = [{ label = "lost" }]

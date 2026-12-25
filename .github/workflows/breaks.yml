@@ -1,0 +1,32 @@
+name: Tests can fail
+
+# Breaks each promise of Fabula on purpose, one at a time, and expects a test to notice. It takes hours on one machine, so it is not part of
+# each pull request: it runs each week, when it is asked for, and when it is changed itself.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 0"
+  pull_request:
+    paths: [".github/workflows/breaks.yml", "scripts/break_it.py"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  breaks:
+    name: Part ${{ matrix.part }} of 8
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ matrix.part == 1 }}
+      - run: python3 scripts/break_it.py --part ${{ matrix.part }}/8

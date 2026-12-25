@@ -1,0 +1,273 @@
+//! The one HTTP client of the built-in adapters. It waits when told to, tries again when that helps, and says what went wrong
+//! in the contract's own terms.
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use fabula_protocol::{AdapterError, ErrorClass};
+use serde_json::Value;
+
+const TRIES: u32 = 4;
+/// A longer wait than this is the next run's, not this one's.
+const LONGEST_WAIT: Duration = Duration::from_secs(90);
+const MOST_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Clone)]
+pub struct Http {
+    agent: ureq::Agent,
+    headers: Vec<(String, String)>,
+    pause: Duration,
+    last: Arc<Mutex<Option<Instant>>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Request {
+    pub url: String,
+    pub query: Vec<(String, String)>,
+    pub headers: Vec<(String, String)>,
+    /// Sent as JSON, with POST.
+    pub body: Option<Value>,
+    /// Sent as a web form, with POST.
+    pub form: Vec<(String, String)>,
+    /// PATCH instead of POST.
+    pub patch: bool,
+}
+
+impl Request {
+    pub fn get(url: impl Into<String>) -> Self {
+        Self { url: url.into(), ..Self::default() }
+    }
+
+    pub fn post(url: impl Into<String>, body: Value) -> Self {
+        Self { url: url.into(), body: Some(body), ..Self::default() }
+    }
+
+    pub fn patch(url: impl Into<String>, body: Value) -> Self {
+        Self { patch: true, ..Self::post(url, body) }
+    }
+
+    pub fn form(url: impl Into<String>, form: &[(&str, &str)]) -> Self {
+        let form = form.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+        Self { url: url.into(), form, ..Self::default() }
+    }
+
+    #[must_use]
+    pub fn query(mut self, name: &str, value: impl ToString) -> Self {
+        self.query.push((name.to_owned(), value.to_string()));
+        self
+    }
+
+    #[must_use]
+    pub fn header(mut self, name: &str, value: impl Into<String>) -> Self {
+        self.headers.push((name.to_owned(), value.into()));
+        self
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Response {
+    pub status: u16,
+    headers: Vec<(String, String)>,
+    pub text: String,
+}
+
+impl Response {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(held, _)| held.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
+    }
+
+    pub fn json(&self) -> Result<Value, AdapterError> {
+        serde_json::from_str(&self.text)
+            .map_err(|error| AdapterError::transient(format!("the answer is not JSON: {error}")))
+    }
+
+    pub const fn is_missing(&self) -> bool {
+        matches!(self.status, 404 | 410)
+    }
+}
+
+impl Default for Http {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Http {
+    pub fn new() -> Self {
+        Self::with_timeout(Duration::from_secs(120))
+    }
+
+    /// One whose requests may take this long, for an answer that is worked out while we wait.
+    pub fn with_timeout(timeout: Duration) -> Self {
+        let agent = ureq::Agent::config_builder()
+            .timeout_global(Some(timeout))
+            .timeout_connect(Some(Duration::from_secs(15)))
+            .http_status_as_error(false)
+            .user_agent(concat!("fabula/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .new_agent();
+        Self { agent, headers: Vec::new(), pause: Duration::ZERO, last: Arc::default() }
+    }
+
+    /// Headers every request carries: the key, the version of an API.
+    #[must_use]
+    pub fn with_header(mut self, name: &str, value: impl Into<String>) -> Self {
+        self.headers.push((name.to_owned(), value.into()));
+        self
+    }
+
+    /// The least time between two requests.
+    #[must_use]
+    pub const fn with_pause(mut self, pause: Duration) -> Self {
+        self.pause = pause;
+        self
+    }
+
+    /// Sends a request. A 2xx, 304, 404 or 410 is an answer; anything else is an error of a class the host understands.
+    pub fn send(&self, request: &Request) -> Result<Response, AdapterError> {
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            self.keep_pace();
+            let error = match self.once(request) {
+                Ok(response) => match judge(&response) {
+                    None => return Ok(response),
+                    Some(error) => error,
+                },
+                Err(error) => error,
+            };
+            let wait = error.retry_after_seconds.map_or(Duration::from_secs(1 << tries), Duration::from_secs);
+            let again = matches!(error.class, ErrorClass::Transient | ErrorClass::RateLimited);
+            if !again || tries == TRIES || wait > LONGEST_WAIT {
+                return Err(error);
+            }
+            thread::sleep(wait);
+        }
+    }
+
+    fn keep_pace(&self) {
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(rest) = last.and_then(|last| self.pause.checked_sub(last.elapsed())) {
+            thread::sleep(rest);
+        }
+        *last = Some(Instant::now());
+    }
+
+    /// Sends a request once: for what must not happen twice. Its answer is judged like that of [`Http::send`].
+    pub fn send_once(&self, request: &Request) -> Result<Response, AdapterError> {
+        let response = self.once(request)?;
+        judge(&response).map_or(Ok(response), Err)
+    }
+
+    /// Sends a request once and gives back whatever was answered, an error's own words too.
+    pub fn once(&self, request: &Request) -> Result<Response, AdapterError> {
+        let query = request.query.iter().map(|(name, value)| (name.as_str(), value.as_str()));
+        let headers = || self.headers.iter().chain(&request.headers);
+        let sent = match &request.body {
+            None if !request.form.is_empty() => {
+                let mut call = self.agent.post(&request.url).query_pairs(query);
+                for (name, value) in headers() {
+                    call = call.header(name, value);
+                }
+                call.send_form(request.form.iter().map(|(name, value)| (name.as_str(), value.as_str())))
+            }
+            None => {
+                let mut call = self.agent.get(&request.url).query_pairs(query);
+                for (name, value) in headers() {
+                    call = call.header(name, value);
+                }
+                call.call()
+            }
+            Some(body) => {
+                let method = if request.patch { ureq::Agent::patch } else { ureq::Agent::post };
+                let mut call = method(&self.agent, &request.url).query_pairs(query);
+                for (name, value) in headers() {
+                    call = call.header(name, value);
+                }
+                call.send_json(body)
+            }
+        };
+        // The address may carry a key in its query: only what went wrong is said.
+        let mut response = sent.map_err(|error| match error {
+            // It holds the address itself, and asking again would change nothing.
+            ureq::Error::BadUri(_) | ureq::Error::Http(_) => {
+                AdapterError::config("the address is not one that can be asked; copy it again")
+            }
+            error => AdapterError::transient(format!("no answer: {error}")),
+        })?;
+        let headers = response.headers().iter();
+        let headers = headers
+            .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
+            .collect();
+        let text = response.body_mut().with_config().limit(MOST_BYTES).read_to_string();
+        let text = text.map_err(|error| AdapterError::transient(format!("the answer broke off: {error}")))?;
+        Ok(Response { status: response.status().as_u16(), headers, text })
+    }
+}
+
+fn judge(response: &Response) -> Option<AdapterError> {
+    let left = response.header("x-ratelimit-remaining").or_else(|| response.header("ratelimit-remaining"));
+    let status = response.status;
+    let class = match status {
+        200..=299 | 304 | 404 | 410 => return None,
+        429 => ErrorClass::RateLimited,
+        // Some APIs say "too many requests" as 403; Google says it only in the words of its answer.
+        403 if left == Some("0")
+            || response.header("retry-after").is_some()
+            || response.text.contains("ateLimitExceeded") =>
+        {
+            ErrorClass::RateLimited
+        }
+        401 | 403 => ErrorClass::Auth,
+        408 | 500..=599 => ErrorClass::Transient,
+        _ => ErrorClass::Permanent,
+    };
+    let wait =
+        wait_told(response).filter(|_| class == ErrorClass::RateLimited || class == ErrorClass::Transient);
+    let what = match (class, wait) {
+        (ErrorClass::RateLimited, Some(wait)) => {
+            format!("its limit of requests is used up for {wait} seconds")
+        }
+        (ErrorClass::RateLimited, None) => "its limit of requests is used up".to_owned(),
+        (ErrorClass::Auth, _) => "the key is missing or wrong, or lacks a right".to_owned(),
+        (ErrorClass::Transient, _) => "it has trouble of its own".to_owned(),
+        _ => "it does not take the request".to_owned(),
+    };
+    // Google's own word for it: `notACalendarUser`. Only a word, never a sentence: that could hold a piece of what was asked.
+    let told: Option<Value> = serde_json::from_str(&response.text).ok();
+    let word = told.as_ref().and_then(|told| told.pointer("/error/errors/0/reason")?.as_str());
+    let word = word.filter(|word| word.len() < 40 && word.chars().all(char::is_alphanumeric));
+    let word = word.map(|word| format!(" ({word})")).unwrap_or_default();
+    let mut error = AdapterError::new(class, format!("the source answered {status}: {what}{word}"));
+    error.retry_after_seconds = wait;
+    Some(error)
+}
+
+/// How long the source says to wait: in seconds, or by the moment its limit starts anew.
+fn wait_told(response: &Response) -> Option<u64> {
+    let number = |name: &str| response.header(name).and_then(|value| value.trim().parse::<i64>().ok());
+    let until = || Some(number("x-ratelimit-reset")? - jiff::Timestamp::now().as_second());
+    number("retry-after").or_else(until).and_then(|wait| u64::try_from(wait).ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer(status: u16, headers: &[(&str, String)]) -> Option<AdapterError> {
+        let headers = headers.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect();
+        judge(&Response { status, headers, text: String::new() })
+    }
+
+    #[test]
+    fn a_used_up_limit_is_not_a_wrong_key() {
+        let reset = jiff::Timestamp::now().as_second() + 600;
+        let limit = [("x-ratelimit-remaining", "0".to_owned()), ("x-ratelimit-reset", reset.to_string())];
+        let error = answer(403, &limit).unwrap();
+        assert_eq!(error.class, ErrorClass::RateLimited);
+        assert!((598..=600).contains(&error.retry_after_seconds.unwrap()));
+        assert_eq!(answer(403, &[]).unwrap().class, ErrorClass::Auth);
+        assert!(answer(404, &[]).is_none());
+    }
+}

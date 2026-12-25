@@ -1,0 +1,36 @@
+# Stripe: the invoices you send. The key: a restricted one with Read on Invoices and on Customers, and nothing else.
+base = "https://api.stripe.com/v1"
+headers = { authorization = "Bearer {token}", stripe-version = "2025-02-24.acacia" }
+
+[[streams]]
+name = "invoices"
+path = "/invoices"
+query = { limit = "100", "expand[]" = "data.customer" }
+items = "data"
+id = "{id}"
+paging = { kind = "last", param = "starting_after" }
+# Signed links that are new at each read, and what else changes with nothing said.
+leave_out = ["hosted_invoice_url", "invoice_pdf", "customer.balance", "webhooks_delivered_at"]
+
+[streams.document]
+kind = "record"
+channel = "billing"
+title = "Invoice {number} ({status})"
+url = "https://dashboard.stripe.com/invoices/{id}"
+at = "created"
+text = ["description"]
+
+[streams.document.fields]
+number = "number"
+status = "status"
+currency = "currency"
+amount_due = { cents = "amount_due", currency = "currency" }
+amount_paid = { cents = "amount_paid", currency = "currency" }
+due = { date = "due_date" }
+paid_at = { date = "status_transitions.paid_at" }
+
+[[streams.document.parties]]
+role = "customer"
+name = "customer_name"
+email = "customer_email"
+organisation_keys = { stripe_customer = "customer.id" }

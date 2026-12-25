@@ -1,0 +1,323 @@
+# Questions whose answers are known. `fabula eval questions.toml` says how many are found.
+
+# ---- Search: does the right text come up, and how high?
+#
+# `kind` only sorts the result. "same words": the question uses words of the text, perhaps in another form. "other words": it says the
+# same thing differently, which word search cannot bridge by itself.
+
+[[search]]
+kind = "same words"
+words = "dome leaks when it rains"
+finds = ["2026-02-02-northwind.md"]
+
+[[search]]
+kind = "same words"
+words = "weather station control box"
+finds = ["2026-02-02-northwind.md", "2026-02-13-northwind.md"]
+
+[[search]]
+kind = "same words"
+words = "crane access road tonnes"
+finds = ["2026-02-13-northwind.md"]
+
+[[search]]
+kind = "same words"
+words = "bicycle race road closed"
+finds = ["2026-03-20-northwind.md"]
+
+[[search]]
+kind = "same words"
+words = "rent telescope monthly"
+finds = ["2026-02-04-lakeside.md", "2026-03-03-lakeside.md", "prices.md"]
+
+[[search]]
+kind = "same words"
+words = "association decided for Skyline"
+finds = ["2026-03-18-lakeside.md"]
+
+[[search]]
+kind = "same words"
+words = "scratched mirror"
+finds = ["2026-02-10-harbour.md", "packing.md"]
+
+[[search]]
+kind = "same words"
+words = "payment within sixty days"
+finds = ["2026-02-24-harbour.md", "2026-03-05-team.md"]
+
+[[search]]
+kind = "same words"
+words = "frame contract forty-five days"
+finds = ["2026-02-27-harbour.md", "2026-03-05-team.md"]
+
+[[search]]
+kind = "same words"
+words = "binoculars weight"
+finds = ["2026-02-17-summit.md"]
+
+[[search]]
+kind = "same words"
+words = "delivery Innsbruck"
+finds = ["2026-04-28-summit.md"]
+
+[[search]]
+kind = "same words"
+words = "camera minus fifty"
+finds = ["2026-03-10-polar.md", "2026-03-25-polar.md"]
+
+[[search]]
+kind = "same words"
+words = "heated housing watts"
+finds = ["2026-03-25-polar.md", "2026-03-10-polar.md"]
+
+[[search]]
+kind = "same words"
+words = "cleaning lenses"
+finds = ["prices.md", "2026-03-12-riverside.md"]
+
+[[search]]
+kind = "same words"
+words = "stop selling Nomad"
+finds = ["2026-03-05-team.md"]
+
+[[search]]
+kind = "same words"
+words = "discount above ten percent"
+finds = ["prices.md", "2026-03-05-team.md"]
+
+[[search]]
+kind = "same words"
+words = "alarm code"
+finds = ["onboarding.md"]
+
+[[search]]
+kind = "same words"
+words = "recycling yard Kiel"
+finds = ["dome-installation.md"]
+
+[[search]]
+kind = "other words"
+words = "how long is the warranty"
+finds = ["returns.md"]
+
+[[search]]
+kind = "other words"
+words = "customer angry about damaged goods"
+finds = ["2026-02-10-harbour.md"]
+
+[[search]]
+kind = "other words"
+words = "maximum budget for the observatory project"
+finds = ["2026-02-02-northwind.md"]
+
+[[search]]
+kind = "other words"
+words = "who is allowed to approve the purchase"
+finds = ["2026-02-02-northwind.md"]
+
+[[search]]
+kind = "other words"
+words = "lost against a competitor"
+finds = ["2026-03-18-lakeside.md"]
+
+[[search]]
+kind = "other words"
+words = "vacation request"
+finds = ["onboarding.md"]
+
+[[search]]
+kind = "other words"
+words = "discontinued product"
+finds = ["2026-03-05-team.md"]
+
+[[search]]
+kind = "other words"
+words = "extreme cold equipment"
+finds = ["2026-03-10-polar.md", "2026-03-25-polar.md"]
+
+[[search]]
+kind = "other words"
+words = "does insurance pay if it is dropped"
+finds = ["2026-02-17-summit.md", "returns.md"]
+
+[[search]]
+kind = "other words"
+words = "cancellation period of the lease"
+finds = ["2026-03-03-lakeside.md"]
+
+# What may not be found, however well it fits.
+[[search]]
+kind = "hidden"
+as = "ben"
+words = "fifteen percent for one and a half million"
+never = ["2026-03-06-harbour-capital.md"]
+
+[[search]]
+kind = "hidden"
+as = "ann"
+words = "fifteen percent for one and a half million"
+finds = ["2026-03-06-harbour-capital.md"]
+
+# ---- Reading: does the model find what was said, and does it stay silent when nothing was?
+#
+# `says`: one answer holds one of these words. `none`: nothing of the kind was said, and an answer is a mistake.
+
+[[reading]]
+item = "2026-02-02-northwind.md"
+question = "wants"
+says = ["dome"]
+
+[[reading]]
+item = "2026-02-02-northwind.md"
+question = "budget"
+says = ["80", "eighty"]
+
+[[reading]]
+item = "2026-02-02-northwind.md"
+question = "decides"
+says = ["Olsen", "director"]
+
+[[reading]]
+item = "2026-02-02-northwind.md"
+question = "next_step"
+says = ["offer", "drawings"]
+
+[[reading]]
+item = "2026-02-02-northwind.md"
+question = "price_reaction"
+none = true
+
+[[reading]]
+item = "2026-02-13-northwind.md"
+question = "price_reaction"
+says = ["accepted"]
+
+[[reading]]
+item = "2026-02-13-northwind.md"
+question = "next_step"
+says = ["contract"]
+
+[[reading]]
+item = "2026-02-13-northwind.md"
+question = "budget"
+none = true
+
+[[reading]]
+item = "2026-03-20-northwind.md"
+question = "mood"
+says = ["happy"]
+
+[[reading]]
+item = "2026-02-04-lakeside.md"
+question = "price_reaction"
+says = ["too high"]
+
+[[reading]]
+item = "2026-02-04-lakeside.md"
+question = "budget"
+says = ["three thousand", "3,000", "3000"]
+
+[[reading]]
+item = "2026-02-04-lakeside.md"
+question = "considers"
+says = ["Skyline"]
+
+[[reading]]
+item = "2026-02-04-lakeside.md"
+question = "decides"
+says = ["association"]
+
+[[reading]]
+item = "2026-03-03-lakeside.md"
+question = "objection"
+says = ["payment", "for ever", "forever", "ongoing", "monthly", "cancel"]
+
+[[reading]]
+item = "2026-03-18-lakeside.md"
+question = "objection"
+says = ["price", "lower", "Skyline", "owner"]
+
+[[reading]]
+item = "2026-03-18-lakeside.md"
+question = "budget"
+none = true
+
+[[reading]]
+item = "2026-02-10-harbour.md"
+question = "mood"
+says = ["unhappy"]
+
+[[reading]]
+item = "2026-02-10-harbour.md"
+question = "wants"
+says = ["replacement", "change"]
+
+[[reading]]
+item = "2026-02-10-harbour.md"
+question = "price_reaction"
+none = true
+
+[[reading]]
+item = "2026-02-24-harbour.md"
+question = "mood"
+says = ["happy"]
+
+[[reading]]
+item = "2026-02-24-harbour.md"
+question = "wants"
+says = ["twenty-five", "25", "sixty", "60"]
+
+[[reading]]
+item = "2026-02-17-summit.md"
+question = "found_us"
+says = ["Alpine", "friend"]
+
+[[reading]]
+item = "2026-02-17-summit.md"
+question = "wants"
+says = ["binoculars"]
+
+[[reading]]
+item = "2026-02-17-summit.md"
+question = "budget"
+none = true
+
+[[reading]]
+item = "2026-04-28-summit.md"
+question = "wants"
+says = ["Trail", "twelve", "12", "VAT", "Innsbruck"]
+
+[[reading]]
+item = "2026-03-10-polar.md"
+question = "wants"
+says = ["camera"]
+
+[[reading]]
+item = "2026-03-10-polar.md"
+question = "next_step"
+says = ["two weeks", "heat", "power", "watts", "possible"]
+
+[[reading]]
+item = "2026-03-10-polar.md"
+question = "mood"
+none = true
+
+[[reading]]
+item = "2026-03-12-riverside.md"
+question = "wants"
+says = ["lamp", "lens"]
+
+[[reading]]
+item = "2026-03-12-riverside.md"
+question = "next_step"
+says = ["workshop", "name", "Jena", "write"]
+
+[[reading]]
+item = "2026-03-12-riverside.md"
+question = "uses_now"
+none = true
+
+[[reading]]
+item = "2026-03-05-team.md"
+question = "wants"
+none = true

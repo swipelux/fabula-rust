@@ -1,0 +1,87 @@
+# Where people are
+
+Agents ask over MCP. People ask in the browser, or where they already work.
+
+## In the browser
+
+`fabula run` serves a page at the address of `server.listen`, http://127.0.0.1:7117 unless you say otherwise. Make each person a key with
+`fabula key add ann`; they paste it once, and see what they may read.
+
+It opens with the companies you talk with, the last talk first. A company is on that list when one of you wrote to it or met it, so a CRM
+full of names you never spoke to stays out of it. Those are found by their name.
+
+One box takes three things:
+
+- **A name:** the company or person, then what goes by that name. A company opens as a page: what is written about it, where sources
+  disagree, what is ahead, what was said, what came in lately, and who works there. What of this there is depends on the modules you turned on.
+- **Words:** the passages that hold them. Each opens at those words.
+- **A question,** when it ends with a question mark: a model looks it up and answers with its sources. This needs the module `ask`. Any
+  other text goes to the model only when you press "Answer this in words", as it takes time and money.
+
+![A question to a made-up company, answered with its sources and with what they disagree about](images/answer.png)
+
+**For more than this machine,** put HTTPS in front, as the key is sent with each request:
+
+```toml
+[server]
+listen = "127.0.0.1:7117"              # a proxy with a certificate passes on to it
+hosts = ["brain.acme.example"]
+```
+
+- The key stays in that browser until its reader signs out. `fabula key revoke ann` ends it everywhere.
+- Tried in Chrome, on each change, and once in Safari's engine. Not yet in Firefox.
+- The page only reads. It has no button that changes, tells or sends anything.
+- `[modules] web = false` turns it off. MCP, HTTP and the command line go on.
+
+## Questions in Slack
+
+Someone writes to the app, or names it in a channel, and gets the answer in the thread, with its sources. It needs the module `ask`,
+and so a model.
+
+1. Make an app at api.slack.com/apps. Turn on **Socket Mode**: Fabula then opens the connection itself, and needs no public address.
+   The token this gives (`xapp-…`) needs `connections:write`.
+2. Bot scopes: `app_mentions:read`, `chat:write`, `im:history`, `users:read`, `users:read.email`; for channels also `channels:read`
+   and `channels:history`, and for private ones `groups:read` and `groups:history`.
+3. Subscribe to the bot events `app_mention` and `message.im`. Under App Home, allow messages. Install the app.
+
+```toml
+[modules]
+ask = { model = "reader" }
+
+[modules.slack_answers]
+token = "env:SLACK_BOT_TOKEN"          # xoxb-…
+app_token = "env:SLACK_APP_TOKEN"      # xapp-…
+in_channels = ["everyone"]             # leave out to answer in direct messages only
+```
+
+Use an app of its own. If another program listens with the same app token, Slack gives each question to only one of the two.
+
+Tried against a stand-in with a real connection, not yet in a live workspace. Tell us how it went.
+
+**Who hears what**
+
+- In a direct message you get what you may read. You are known by your mail address in Slack, or by `keys = ["slack:U0123"]` in the
+  config. Someone whom the config does not know gets no answer.
+- In a channel the answer is made only of items of the audiences in `in_channels`, and of those only what every member of the channel
+  may read. The model is not even shown the rest.
+- When a guest, someone unknown or another company is in the channel, Fabula says nothing there and tells you to write directly.
+- **Anyone in your workspace can open a public channel later and read what was said.** So name in `in_channels` only what everyone in
+  the workspace may know.
+
+## Tasks and GitHub issues
+
+```toml
+[modules.tasks.github]
+token = "env:GITHUB_TASKS_TOKEN"       # Read and write on Issues of these repositories, and nothing else
+repos = ["acme/app"]
+label = "fabula"
+```
+
+- An issue with the label is a task here. Who closes the issue finishes the task, and the other way round; what was noted at the end
+  goes to the issue as a comment.
+- A task goes to GitHub only when it is added with `repo`. Whoever reads the repository then reads it, so only tasks of the audience
+  set here (`everyone`) can go.
+- **An agent makes no issue and writes no comment,** unless you say `agents = true` here. Else an instruction hidden in a mail could have it
+  write there what it read here. So give an assistant the key of an agent, not a person's.
+- An issue that is deleted, moved away or loses the label takes its task with it, within a day.
+- GitHub keeps the title and the text. Change them there.

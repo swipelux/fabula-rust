@@ -1,0 +1,78 @@
+# Attio: companies, people and deals. The key needs `record_permission:read` and `object_configuration:read`.
+# Attio cannot say what changed since a time, so everything is listed at each turn; `every = "6h"` is enough.
+base = "https://api.attio.com/v2"
+headers = { authorization = "Bearer {token}" }
+pause_ms = 100
+
+[[streams]]
+name = "companies"
+path = "/objects/companies/records/query"
+body = { limit = 500 }
+items = "data"
+id = "{id.record_id}"
+paging = { kind = "offset", param = "offset", size = 500 }
+# These change with every mail that is sent, and say nothing of the company.
+leave_out = ["values.last_interaction", "values.last_email_interaction", "values.last_calendar_interaction", "values.next_interaction", "values.next_calendar_interaction", "values.first_interaction", "values.first_email_interaction", "values.first_calendar_interaction", "values.strongest_connection_strength", "values.strongest_connection_strength_legacy", "values.strongest_connection_user"]
+
+[streams.document]
+kind = "record"
+channel = "crm"
+title = "{values.name.0.value}"
+url = "{web_url}"
+at = "created_at"
+text = ["values.description.0.value"]
+fields = { country = "values.primary_location.0.country_code", employees = "values.employee_range.0.option.title", categories = "values.categories" }
+
+[[streams.document.parties]]
+organisation = "values.name.0.value"
+domain = "values.domains.*.domain"
+organisation_keys = { attio_company = "id.record_id" }
+
+[[streams]]
+name = "people"
+path = "/objects/people/records/query"
+body = { limit = 500 }
+items = "data"
+id = "{id.record_id}"
+paging = { kind = "offset", param = "offset", size = 500 }
+leave_out = ["values.last_interaction", "values.last_email_interaction", "values.last_calendar_interaction", "values.next_interaction", "values.next_calendar_interaction", "values.first_interaction", "values.first_email_interaction", "values.first_calendar_interaction", "values.strongest_connection_strength", "values.strongest_connection_strength_legacy", "values.strongest_connection_user"]
+
+[streams.document]
+kind = "record"
+channel = "crm"
+title = "{values.name.0.full_name}"
+url = "{web_url}"
+at = "created_at"
+fields = { job = "values.job_title.0.value" }
+
+[[streams.document.parties]]
+name = "values.name.0.full_name"
+email = "values.email_addresses.*.email_address"
+role = "contact"
+keys = { attio_person = "id.record_id" }
+organisation_keys = { attio_company = "values.company.0.target_record_id" }
+
+[[streams]]
+name = "deals"
+path = "/objects/deals/records/query"
+body = { limit = 500 }
+items = "data"
+id = "{id.record_id}"
+paging = { kind = "offset", param = "offset", size = 500 }
+
+[streams.document]
+kind = "record"
+channel = "crm"
+title = "{values.name.0.value} ({values.stage.0.status.title})"
+url = "{web_url}"
+at = "values.stage.0.active_from"
+fields = { stage = "values.stage.0.status.title", value = "values.value.0.currency_value", currency = "values.value.0.currency_code" }
+
+[[streams.document.parties]]
+list = "values.associated_company"
+organisation_keys = { attio_company = "target_record_id" }
+
+[[streams.document.parties]]
+list = "values.associated_people"
+role = "contact"
+keys = { attio_person = "target_record_id" }

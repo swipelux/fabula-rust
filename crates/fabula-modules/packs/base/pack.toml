@@ -1,0 +1,58 @@
+about = "What any company wants to know of the people outside it that it talks to"
+
+[[questions]]
+id = "wants"
+ask = "What does the other party want from us?"
+guide = "The need itself, in one short sentence of your own. Not what we offered. One answer per need."
+many = true
+said_by = "them"
+
+[[questions]]
+id = "next_step"
+ask = "What did someone agree to do next?"
+guide = "Who does what, and by when if a day was named. Only what was agreed, not what was wished for. One answer per step."
+many = true
+
+[[questions]]
+id = "open_question"
+ask = "What did the other party ask that nobody answered in this text?"
+guide = "The question, in one short sentence."
+many = true
+said_by = "them"
+
+[[questions]]
+id = "mood"
+ask = "How content is the other party with us?"
+guide = "Only from their own words about us. Leave it out when they said nothing of the kind."
+values = ["happy", "neutral", "unhappy"]
+said_by = "them"
+
+[[sections]]
+title = "Where we stand"
+about = "What this company wants from us and what was last agreed or decided. Two to five lines."
+
+[[sections]]
+title = "What is open"
+about = "Steps not yet done and questions not yet answered. Newest first."
+
+[[sections]]
+title = "Worth knowing"
+about = "Anything else a colleague should know before talking to them. Leave it out when there is nothing."
+
+[[measures]]
+id = "came_in"
+about = "How much was said that week, by channel"
+query = "select channel as key, count(*) as value from items where kind = 'conversation' and at >= ?1 and at < ?2 group by 1"
+
+[[measures]]
+id = "talked_with"
+about = "How many companies we talked with that week"
+query = """
+select count(distinct p.organisation_id) as value from parties p join items i on i.id = p.item_id
+where i.kind = 'conversation' and p.side = 'them' and i.at >= ?1 and i.at < ?2"""
+
+[[measures]]
+id = "stage"
+about = "How far each company is"
+needs = "stages"
+query = "select entity_id as key, stage as value, rests_on from stages where rests_on is not null"

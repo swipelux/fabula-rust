@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      small: { update-types: [minor, patch] }
+    ignore:
+      # The two have to fit each other, and `imap` says which.
+      - dependency-name: imap-proto
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      all: { patterns: ["*"] }

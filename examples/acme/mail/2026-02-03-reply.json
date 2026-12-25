@@ -1,0 +1,37 @@
+{
+  "kind": "conversation",
+  "channel": "mail",
+  "title": "Re: Your offer",
+  "at": "2026-02-03T10:00:00Z",
+  "fields": {
+    "thread": "northwind-offer"
+  },
+  "parties": [
+    {
+      "name": "Ben Low",
+      "keys": [
+        {
+          "kind": "email",
+          "value": "ben@acme.example"
+        }
+      ],
+      "role": "author"
+    },
+    {
+      "name": "Mara Quist",
+      "keys": [
+        {
+          "kind": "email",
+          "value": "mara@northwind.example"
+        }
+      ],
+      "role": "to"
+    }
+  ],
+  "segments": [
+    {
+      "speaker": 0,
+      "text": "I will ask Ann and write to you by Friday."
+    }
+  ]
+}

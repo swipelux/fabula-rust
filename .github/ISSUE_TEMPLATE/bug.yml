@@ -1,0 +1,30 @@
+name: Something is wrong
+description: Fabula did something it should not, or did not do what the documentation says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Did someone see what they may not read?** Do not write it here. Use "Report a vulnerability" under the Security tab.
+
+        Leave out keys, names, addresses and texts of real people and companies. `fabula status` can hold names of channels.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How can we see it ourselves?
+      description: Best with the made-up company in `examples/acme`. The part of `fabula.toml` that matters helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      placeholder: fabula 0.1.0, macOS 15 on ARM
+    validations:
+      required: true

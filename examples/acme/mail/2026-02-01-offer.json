@@ -1,0 +1,37 @@
+{
+  "kind": "conversation",
+  "channel": "mail",
+  "title": "Your offer",
+  "at": "2026-02-01T10:00:00Z",
+  "fields": {
+    "thread": "northwind-offer"
+  },
+  "parties": [
+    {
+      "name": "Ben Low",
+      "keys": [
+        {
+          "kind": "email",
+          "value": "ben@acme.example"
+        }
+      ],
+      "role": "author"
+    },
+    {
+      "name": "Mara Quist",
+      "keys": [
+        {
+          "kind": "email",
+          "value": "mara@northwind.example"
+        }
+      ],
+      "role": "to"
+    }
+  ],
+  "segments": [
+    {
+      "speaker": 0,
+      "text": "Here is our offer for the two metre dome, with the two years of service as a line of its own: https://acme.example/offers/17"
+    }
+  ]
+}

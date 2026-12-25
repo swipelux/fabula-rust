@@ -1,0 +1,15 @@
+name: Something is missing
+description: A source, a feature or a setting you need
+labels: [idea]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: The task itself, before any idea of how. For a source, say whether its API lists JSON; a recipe may be all it takes.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it today?

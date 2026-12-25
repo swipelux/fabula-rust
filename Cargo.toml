@@ -1,0 +1,66 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "Apache-2.0"
+repository = "https://github.com/swipelux/fabula-rust"
+# Not on crates.io: it is a program, and its parts may still change.
+publish = false
+
+[workspace.dependencies]
+fabula-protocol = { path = "crates/fabula-protocol", version = "0.1.0" }
+fabula-core = { path = "crates/fabula-core", version = "0.1.0" }
+fabula-modules = { path = "crates/fabula-modules", version = "0.1.0" }
+fabula-server = { path = "crates/fabula-server", version = "0.1.0" }
+fabula-testkit = { path = "crates/fabula-testkit", version = "0.1.0" }
+
+anyhow = "1"
+blake3 = "1"
+# The time zones are built in: a small container has none of its own.
+jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
+psl = "2"
+idna = "1"
+regex = "1"
+rusqlite = { version = "0.44", features = ["bundled", "hooks", "functions", "limits", "fallible_uint"] }
+rust-stemmers = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+toml = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-segmentation = "1"
+ureq = { version = "3", features = ["json"] }
+zstd = "0.14"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+cognitive_complexity = "warn"
+too_many_lines = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Only what is slow without it: optimising every dependency makes the first build take minutes.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 2
+
+[profile.dev.package.regex-automata]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

@@ -1,0 +1,27 @@
+{
+  "kind": "record",
+  "channel": "billing",
+  "title": "Invoice 17 (open)",
+  "at": "2026-02-04T00:00:00Z",
+  "fields": {
+    "amount_due": 1250.5,
+    "currency": "eur",
+    "due": "2026-03-01T00:00:00Z",
+    "status": "open"
+  },
+  "parties": [
+    {
+      "organisation": {
+        "name": "Northwind Observatory",
+        "keys": [
+          {
+            "kind": "domain",
+            "value": "northwind.example"
+          }
+        ]
+      },
+      "role": "customer"
+    }
+  ],
+  "segments": []
+}

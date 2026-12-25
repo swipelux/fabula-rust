@@ -1,0 +1,156 @@
+//! How far each company got, by the ladder of a pack. It is worked out as it is read, from what the reader may see: so it needs no
+//! job, is never late, and a call that is taken back takes the stage it showed with it.
+
+use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, View};
+use serde_json::Value;
+
+use crate::pack::{ClaimSign, LabelSign, Pack, RecordSign, Sign, Stage, TalkSign};
+
+pub struct Stages;
+
+impl Module for Stages {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            id: "stages",
+            about: "How far each company got, by your packs' ladder, each step with what shows it; the views stages and stage_steps",
+            needs: &["lookup"],
+            default_on: false,
+        }
+    }
+
+    fn install(&self, setup: &Setup<'_>, registry: &mut Registry) -> Result<()> {
+        let stages = Pack::load(&setup.config.root, &setup.config.packs)?.stages;
+        if stages.is_empty() {
+            return Err(Error::config("modules.stages", "no pack in use has a stage; `sales` has some"));
+        }
+        for sign in stages.iter().flat_map(|stage| &stage.when) {
+            if let Sign::Record(record) = sign
+                && !setup.config.sources.contains_key(&record.source)
+            {
+                let what = format!(
+                    "a stage asks for the source `{}`, which the config does not have",
+                    record.source
+                );
+                return Err(Error::config("modules.stages", what));
+            }
+        }
+        let steps = steps(&stages)?;
+        let names = stages.iter().map(|stage| stage.id.as_str()).collect::<Vec<_>>().join(", ");
+        registry.view(View::new(
+            "stage_steps",
+            &format!(
+                "Every stage a company reached, when, and the item or claim that shows it. In order: {names}."
+            ),
+            &steps,
+        ));
+        registry.view(View::new(
+            "stages",
+            &format!("How far each company is now: the last stage it reached. In order: {names}. `rank` counts them from 0, `rests_on` shows it."),
+            &format!(
+                "select entity_id, stage, title, rank, reached_at, rests_on from (
+                     select *, row_number() over (
+                         partition by entity_id order by (ends and reached_at >= coalesce(climbed, '')) desc, ends, rank desc) as place
+                     from (select *, max(case when not ends then reached_at end) over (partition by entity_id) as climbed
+                           from ({steps})))
+                 where place = 1"
+            ),
+        ));
+        registry.facet("stage", |asking, entity| {
+            let sql = "select stage, title, rank, reached_at, rests_on from stages where entity_id = ?1";
+            Ok(asking.reader.query(sql, &[&entity], 1)?.rows.pop().map(Value::Object))
+        });
+        Ok(())
+    }
+}
+
+fn steps(stages: &[Stage]) -> Result<String> {
+    let mut all = Vec::new();
+    for (rank, stage) in stages.iter().enumerate() {
+        if stage.when.is_empty() {
+            return Err(Error::config(
+                "modules.stages",
+                format!("the stage `{}` has nothing in `when`", stage.id),
+            ));
+        }
+        let signs = stage.when.iter().map(sign).collect::<Result<Vec<_>>>()?.join(" union all ");
+        // A ladder is climbed at the first sign; a company leaves it at the last.
+        let which = if stage.ends { "max" } else { "min" };
+        all.push(format!(
+            "select {} as stage, {} as title, {rank} as rank, {} as ends, entity_id, {which}(at) as reached_at, rests_on
+             from ({signs}) group by entity_id",
+            text(&stage.id)?,
+            text(&stage.title)?,
+            i32::from(stage.ends),
+        ));
+    }
+    Ok(all.join(" union all "))
+}
+
+/// The companies a sign holds for: `entity_id`, `at`, `rests_on`.
+fn sign(sign: &Sign) -> Result<String> {
+    // What a calendar holds for tomorrow has not happened.
+    let by_item =
+        "select e.canonical_id as entity_id, coalesce(d.at, i.first_seen_at) as at, i.id as rests_on
+                   from main.party p join main.entity e on e.id = p.organisation_id
+                   join main.item i on i.id = p.item_id join main.document d on d.item_id = i.id
+                   where {shown i} and p.side <> 'us'
+                       and coalesce(d.at, i.first_seen_at) <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
+    Ok(match sign {
+        Sign::Claim(ClaimSign { topic, is }) => {
+            let wanted = if is.is_empty() { String::new() } else { format!(" and c.value in ({})", list(is, true)?) };
+            format!(
+                "select e.canonical_id as entity_id, coalesce(c.at, c.made_at) as at, c.id as rests_on
+                 from main.claim c join main.entity e on e.id = c.entity_id
+                 where c.state = 'current' and c.topic = {}{wanted} and {{backed c.id}}",
+                text(topic)?
+            )
+        }
+        Sign::Record(RecordSign { source, field, is }) => format!(
+            "{by_item} and i.source = {} and d.fields ->> {} in ({})",
+            text(source)?,
+            text(&format!("$.\"{}\"", field.replace('"', "")))?,
+            list(is, false)?
+        ),
+        // From the labels to the companies: there are few of the one and many of the other, and SQLite would begin with the many.
+        Sign::Label(LabelSign { label }) => format!(
+            "select e.canonical_id as entity_id,
+                    coalesce((select d.at from main.document d where d.item_id = l.item_id), l.at) as at,
+                    l.item_id as rests_on
+             from main.entity_label l
+             cross join main.entity e on e.id = l.entity_id left join main.item i on i.id = l.item_id
+             where e.kind = 'organisation' and l.label = {} and (l.item_id is null or {{shown i}}) and exists (
+                 select 1 from main.entity_seen s join main.entity same on same.id = s.entity_id
+                 join main.item i on i.id = s.item_id where same.canonical_id = e.canonical_id and {{shown i}})",
+            text(label)?
+        ),
+        Sign::Talk(TalkSign { channels, spoke }) => {
+            let channels = channels.iter().map(|one| text(one)).collect::<Result<Vec<_>>>()?.join(", ");
+            let spoke = if *spoke {
+                " and exists (select 1 from main.segment s where s.item_id = i.id and s.speaker = p.ord and s.role = 'body')"
+            } else {
+                ""
+            };
+            format!("{by_item} and d.channel in ({channels}){spoke}")
+        }
+    })
+}
+
+/// A word of a pack as SQL. Braces are the marks of a view, so no word may hold one.
+pub fn text(word: &str) -> Result<String> {
+    if word.contains(['{', '}']) {
+        return Err(Error::config("packs", format!("`{word}` may not hold a brace")));
+    }
+    Ok(format!("'{}'", word.replace('\'', "''")))
+}
+
+/// Values as SQL: as a claim holds them, in JSON, or as a record's field gives them.
+fn list(values: &[Value], as_json: bool) -> Result<String> {
+    let one = |value: &Value| match value {
+        _ if as_json => text(&value.to_string()),
+        Value::String(word) => text(word),
+        Value::Bool(yes) => Ok(i32::from(*yes).to_string()),
+        Value::Number(number) => Ok(number.to_string()),
+        _ => Err(Error::config("packs", format!("`is` takes words, numbers and true or false, not {value}"))),
+    };
+    Ok(values.iter().map(one).collect::<Result<Vec<_>>>()?.join(", "))
+}

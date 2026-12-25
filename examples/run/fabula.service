@@ -1,0 +1,22 @@
+# systemd, for /etc/systemd/system/fabula.service. Keys are in /etc/fabula/env (NAME=value lines, mode 600).
+[Unit]
+Description=Fabula
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=fabula
+WorkingDirectory=/var/lib/fabula
+EnvironmentFile=/etc/fabula/env
+ExecStart=/usr/local/bin/fabula run
+Restart=always
+RestartSec=10
+# It needs its own folder, the network and nothing else.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/fabula
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,135 @@
+# Sources
+
+What each built-in adapter needs, who sees what comes in, and what it leaves out. `fabula adapters <kind>` tells every setting.
+After you add one: `fabula check <source>`, then `fabula collect <source>`.
+
+A secret is never written into `fabula.toml`: `"env:NAME"` reads it from the environment, `"file:path"` from a file.
+
+## Mail
+
+**One mailbox, on any mail server.** Nothing is marked as read, and nothing is written.
+
+```toml
+[sources.ann]
+adapter = "imap"
+every = "10m"
+audience = "everyone"            # who may be shown anything at all; each mail still shows only to those who had it
+config = { host = "imap.fastmail.com", user = "ann@acme.example", since = "2025-01-01" }
+secrets = { password = "env:ANN_MAIL" }
+```
+
+Where two steps are asked for, make an app password. Microsoft 365 and most Google accounts take no password at all: set
+`oauth_url` and give `client_id`, `client_secret` and `refresh_token` instead.
+
+**A whole company on Google Workspace.** Make a service account, let it act for your domain ("domain-wide delegation") with the
+scope `https://www.googleapis.com/auth/gmail.readonly`, and give its JSON key.
+
+```toml
+[sources.mail]
+adapter = "gmail"
+audience = "everyone"
+config = { users = { all_as = "admin@acme.example" }, since = "2025-01-01" }   # or users = ["ann@acme.example"]
+secrets = { service_account = "file:secrets/google.json" }
+```
+
+`all_as` lists your directory as that administrator, which needs `admin.directory.user.readonly` too. Accounts in it without a mailbox are
+passed over; one that you list yourself and that has none is a trouble in `fabula status`.
+
+- **Who sees a mail:** those who sent it, got it, or whose mailbox it was in, and of those only who is in `audience`. For a mailbox a
+  team shares, such as support@, say `read_by = "audience"`.
+- **The same mail** in three mailboxes or two folders is one item. Each in whose mailbox it lies may read it, so a mail to a group shows
+  to those of the group whose mailboxes are read.
+- **No model reads a mail** unless `lists` is among its `audiences`: `[models.reader] audiences = ["everyone", "lists"]`. The same goes
+  for meetings and private channels.
+- **Kept and not shown:** newsletters, what no person wrote, and the notices a calendar sends of its meetings. **Not kept:** what is attached (only its name is), junk, the bin,
+  drafts and mails that wait to be sent. On a mail server that does not say what its folders are for, they are known by their names;
+  if yours are called otherwise, name in `folders` those to read.
+- **A mail that is deleted** goes at the next full listing, once a week: `full_every = "1d"` makes it a day.
+- **What a mail copies** from the one before is marked as copied. It is searched, and never counts as said by the one who sent it.
+
+## Calendars
+
+```toml
+[sources.meetings]
+adapter = "google_calendar"      # the scope: https://www.googleapis.com/auth/calendar.readonly
+audience = "everyone"
+config = { users = { all_as = "admin@acme.example" }, since = "2025-01-01" }
+secrets = { service_account = "file:secrets/google.json" }
+
+[sources.my-calendar]
+adapter = "ics"                  # any calendar that gives a secret iCal address
+audience = "everyone"
+config = { owner = "ann@acme.example" }
+secrets = { url = "env:ANN_CALENDAR" }
+```
+
+- **Who sees a meeting:** of one that is hosted by someone whose calendar is read, all who were asked. Of any other, those of you in whose
+  calendars it is, and only what these calendars all say: a guest can write into her own copy what is not for the others. With `ics`
+  that is the owner alone. `read_by = "audience"` shows meetings to all, but for those that anyone of you marked as private.
+- **A meeting that repeats** is one item for each time it takes place, up to `days_ahead` (60).
+- **Kept and not shown:** time blocked for oneself, birthdays, places of work.
+- **The view `meetings`** says which recorded call took place for a meeting.
+
+## Slack
+
+An app with a bot token, invited to the channels it should read. A channel is read a day at a time, with the replies to that day's
+messages. A private channel (`private = true`) shows to its own members only. Direct messages are never read.
+
+`since = "2025-01-01"` leaves out what is older. Slack allows about 50 requests a minute for each kind and app. If another program reads
+with the same app, `pause_ms = 2000` leaves it room.
+
+A public channel that is archived is read once more like any other, and then stays as it is. A channel that the app was taken out of is held: nobody says any more who may
+read it. What was said keeps the name the channel had then. A message that is deleted within a week (`look_back_days`) goes at the next
+read, an older one at the next full listing.
+
+A member of a private channel is known by their mail address in Slack, or by `keys = ["slack:U0123"]` in your `fabula.toml`.
+
+`audience = "everyone"` is everyone in your `fabula.toml`. A guest of your workspace whom you list there reads every public channel.
+
+A rule can name a channel by its name or by its id: `when = { source = "chat", stream = "C0123ABC" }`. **To hold a channel back, use
+the id:** it stays when the channel is renamed. `fabula collect` prints the names, Slack shows the id under "About".
+
+## GitHub
+
+Issues and pull requests with their comments, and Markdown files. A fine-grained token with Read on Contents, Issues and Pull
+requests is enough.
+
+A private repository beside public ones needs a rule: `when = { source = "code", stream = "acme/secret" }` fits all of it,
+`stream = "acme/secret issues"` and `"acme/secret files"` one part. `fabula status` tells of a rule that names a stream there is not.
+
+## Databases
+
+`sql` runs queries you write on Postgres or SQLite, read-only. See [recipes](recipes.md). Give it a user that may read only what the
+queries name.
+
+## Files
+
+`folder` reads `.md`, `.txt`, `.vtt` and `.json` files, and looks for new ones at the pace of `every`.
+
+A file may begin with a header between two lines of `---`. All of it is optional:
+
+| Word | Meaning |
+|---|---|
+| `title` | Else the first heading, else the file's name |
+| `date` | A day or a time: `2026-01-31`, `2026-01-31T09:00:00Z` |
+| `participants` | Who took part: `Ann Lee <ann@acme.example>, Vic Reed <vic@fund.example>`. An address ties them to their company |
+| `channel` | `call`, `mail`, `chat`, `doc` or a word of your own. Without it, a file with participants is a call and any other a doc |
+| `url` | Where it is elsewhere |
+
+In a call, a mail or a chat each line is `Name: words`, and a first name is enough. A `.vtt` file gives the speakers itself. A `.json` file is
+[a document](adapter-protocol.md#the-document) as an adapter gives it.
+
+## Anything else
+
+A [recipe](recipes.md) for an API that lists JSON, or [a program of your own](adapter-protocol.md).
+
+## What was tried against the real thing
+
+| Adapter | Tried against |
+|---|---|
+| `imap` | Dovecot 2.4, with a password. Not yet: signing in with a token |
+| `gmail`, `google_calendar` | Google Workspace, with a service account |
+| `ics` | Made-up calendars only |
+| `github`, `web`, `sql` (Postgres) | The live services |
+| `http` with `attio`, `stripe`, `github-releases` | The live services |
+| `slack` | Public channels of a live workspace. Private ones: a stand-in only |

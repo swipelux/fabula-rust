@@ -1,0 +1,37 @@
+use fabula_protocol::AdapterError;
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// The config is wrong. Says where, and what to write.
+    #[error("{at}: {what}")]
+    Config { at: String, what: String },
+    /// Said to a reader as it stands: what was asked cannot be answered, and what to ask instead.
+    #[error("{0}")]
+    Refused(String),
+    #[error(transparent)]
+    Adapter(#[from] AdapterError),
+    #[error("the database: {0}")]
+    Database(#[from] rusqlite::Error),
+    #[error("{0}")]
+    Json(#[from] serde_json::Error),
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Broken(String),
+}
+
+impl Error {
+    pub fn config(at: impl Into<String>, what: impl Into<String>) -> Self {
+        Self::Config { at: at.into(), what: what.into() }
+    }
+
+    pub fn refused(what: impl Into<String>) -> Self {
+        Self::Refused(what.into())
+    }
+
+    pub fn broken(what: impl Into<String>) -> Self {
+        Self::Broken(what.into())
+    }
+}
