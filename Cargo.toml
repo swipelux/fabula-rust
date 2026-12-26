@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.98"
 license = "Apache-2.0"
@@ -12,11 +12,11 @@ repository = "https://github.com/swipelux/fabula-rust"
 publish = false
 
 [workspace.dependencies]
-fabula-protocol = { path = "crates/fabula-protocol", version = "0.1.0" }
-fabula-core = { path = "crates/fabula-core", version = "0.1.0" }
-fabula-modules = { path = "crates/fabula-modules", version = "0.1.0" }
-fabula-server = { path = "crates/fabula-server", version = "0.1.0" }
-fabula-testkit = { path = "crates/fabula-testkit", version = "0.1.0" }
+fabula-protocol = { path = "crates/fabula-protocol", version = "0.1.1" }
+fabula-core = { path = "crates/fabula-core", version = "0.1.1" }
+fabula-modules = { path = "crates/fabula-modules", version = "0.1.1" }
+fabula-server = { path = "crates/fabula-server", version = "0.1.1" }
+fabula-testkit = { path = "crates/fabula-testkit", version = "0.1.1" }
 
 anyhow = "1"
 blake3 = "1"
