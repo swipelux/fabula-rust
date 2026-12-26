@@ -23,6 +23,15 @@ pub enum Error {
 }
 
 impl Error {
+    /// What is said of an error that is ours.
+    pub const OURS: &str = "this lookup did not complete, which says nothing about what is held; try again";
+
+    /// What whoever asked may be told. Only a refusal is said as it stands: any other error may hold what they may not read, so it
+    /// goes to the log.
+    pub fn told(&self) -> &str {
+        if let Self::Refused(words) = self { words } else { Self::OURS }
+    }
+
     pub fn config(at: impl Into<String>, what: impl Into<String>) -> Self {
         Self::Config { at: at.into(), what: what.into() }
     }

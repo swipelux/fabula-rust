@@ -3,6 +3,20 @@
 What a new version changes for whoever runs it. The format of versions is [semantic](https://semver.org); before 1.0 the config may
 change with a minor version, and it says so here. The database always upgrades itself.
 
+## Unreleased
+
+Three ways are closed by which something could get out:
+
+- **A source's key** went along when a source sent Fabula on to another host: with the address of the next page (`link` paging and
+  GitHub), and with a redirect when the key was in a header other than `Authorization`. Now a next page at another host is an error, and a
+  redirect there is followed without the recipe's headers. `http` and `https` count as two: if your `base` begins with `http` and the API
+  redirects to `https`, write `https`.
+- **`fabula restore`** decrypted into a file that others on the same machine could open for a moment, and without `--to` it stood in the
+  shared folder for passing files under a name that can be guessed. Files that hold the database are now closed to others from the start.
+- **`ask`** gave its model the full text of an internal error. The model now gets the same words as everyone else, and the log has the rest.
+
+A redirect at the same host now keeps the key. Before, it lost `Authorization` there too.
+
 ## 0.1.0
 
 The first version.

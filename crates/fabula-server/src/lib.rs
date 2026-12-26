@@ -40,7 +40,7 @@ impl NoAnswer {
     fn words(&self) -> &str {
         match self {
             Self::Refused(words) => words,
-            Self::Broken => "this lookup did not complete, which says nothing about what is held; try again",
+            Self::Broken => Error::OURS,
         }
     }
 }

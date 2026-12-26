@@ -1,5 +1,6 @@
 //! The one database file. One connection writes; reads run beside it.
 
+use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -64,6 +65,8 @@ fn text(given: &Context<'_>) -> rusqlite::Result<Option<String>> {
 
 impl Store {
     pub fn open(path: &Path, clock: Clock) -> Result<Self> {
+        // A new one is made here and not by SQLite, which lets everyone open it. Most times it is there.
+        let _ = create(path);
         let writer = Connection::open(path)?;
         restrict(path)?;
         writer.busy_timeout(Duration::from_secs(10))?;
@@ -180,9 +183,7 @@ impl Store {
         if part.exists() {
             std::fs::remove_file(&part)?;
         }
-        // Made empty first, so that at no moment anyone else may open what is written.
-        std::fs::File::create_new(&part)?;
-        restrict(&part)?;
+        create(&part)?;
         self.connect()?.execute("vacuum into ?1", [part.to_string_lossy()])?;
         std::fs::rename(&part, path)?;
         Ok(())
@@ -221,6 +222,16 @@ pub fn set(tx: &Transaction<'_>, key: &str, value: &str) -> Result<()> {
         [key, value],
     )?;
     Ok(())
+}
+
+/// Makes a new, empty file that only its owner may open. It is so from the first moment: whoever opens a file before it is closed to
+/// them reads on afterwards. Nothing may be there yet, as someone may hold that open too.
+pub fn create(path: &Path) -> Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    Ok(options.open(path)?)
 }
 
 /// The file holds the company's mail: only its owner may open it.

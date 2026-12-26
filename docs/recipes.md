@@ -64,7 +64,7 @@ against the real service, and a new one is taken only when it was. To change one
   | `page` | counts pages | `param`, `first` (1), `size` |
   | `offset` | counts items | `param`, `size` |
   | `last` | goes on after the last item's id | `param`, `more` (`has_more`), `id` (its place, `id`) |
-  | `link` | gives the next address | `next` (its place), or none for the `Link` header |
+  | `link` | gives the next address, at the same host as `base` | `next` (its place), or none for the `Link` header |
 
 - **`changes`** is for an API that can list what changed since a time: the parameter that takes it, and where an item says when it
   changed. Without it everything is read each time, which is also how a deletion is noticed.
