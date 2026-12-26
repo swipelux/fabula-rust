@@ -53,6 +53,9 @@ unless you would rather not be named.
 - What a source says is data. The tools write in Fabula only, so an instruction hidden in a mail has little to use. One thing goes
   outside, when you turn it on: [tasks and GitHub issues](docs/where-people-are.md#tasks-and-github-issues). Agents cannot use it unless
   you say so. Give an assistant the key of an agent: with a person's key it may do what that person may.
+- On [the board](docs/board.md), when you turn it on, agents reach each other. A post is one line, in quotes, under the name of whoever's key made it,
+  and each agent is told that it is information. A rule is told as a person's only when a person's key made it. That is no lock: give a key only to
+  agents you would let speak to all others.
 
 - The page in the browser gets everything from the same tools with its reader's key. It puts texts in as text, and its rules for the
   browser (`crates/fabula-server/src/http.rs`) let nothing run or be sent elsewhere, should that ever fail.

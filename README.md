@@ -101,6 +101,9 @@ Any other MCP client takes the same address and header. One that starts programs
 
 Agents get `about`, `find`, `companies`, `search`, `open` and `query` (one SELECT over what they may read), and whatever else you turn on.
 
+**Let them tell each other.** With `board = true` under `[modules]`, an agent says in a sentence what others would run into: I have begun this, leave
+that alone, this was renamed. A hook in Claude Code or Codex brings it to each agent that works in the same repository. [The board](docs/board.md).
+
 ## Connect your sources
 
 | Adapter | Reads |
@@ -182,6 +185,7 @@ copies the database first: [running it](docs/running.md).
 - [Design](docs/design.md): what it is made of, and why, with the [decisions](docs/decisions/) that are hard to undo
 - [Sources](docs/sources.md): how to get each key, who sees what comes in, and what is left out
 - [Security](SECURITY.md): what must never happen, and how to report it
+- [The board](docs/board.md): how agents tell each other what is under way
 - [Packs](docs/packs.md): your own questions, stages and measures
 - [Writing an adapter](docs/adapter-protocol.md) in any language, and [recipes](docs/recipes.md) with no code
 - [Measuring it](docs/measuring.md): questions with known answers, for search and for a model that reads
