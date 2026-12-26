@@ -630,6 +630,31 @@ fn a_question_is_looked_up_with_the_askers_rights_less_what_the_model_may_not_se
 }
 
 #[test]
+fn a_model_is_not_told_what_broke_in_a_lookup() {
+    let bench = Bench::new("[modules]\nask = { model = 'reader' }\n");
+    bench.call("calls", "intro", "Vic: We need a big telescope.");
+    bench.take();
+    // Something else stands where the index was.
+    let index = "select name from sqlite_schema where name like 'words_%' and sql like 'create virtual%'";
+    let index: String = bench.brain.store.read(|db| Ok(db.query_row(index, [], |row| row.get(0))?)).unwrap();
+    let damage = format!("drop table {index}; create table {index} (broken text)");
+    bench.brain.store.write(|tx| Ok(tx.execute_batch(&damage)?)).unwrap();
+    let broke = bench.run("ann", "search", json!({ "words": "telescope" })).unwrap_err().to_string();
+    assert!(broke.contains("words_"), "{broke}");
+    bench.answer(|ask| {
+        let Some(Message::Tool { text, .. }) = ask.messages.last() else {
+            let arguments = json!({ "words": "telescope" });
+            let calls = vec![ToolCall { id: "1".into(), name: "search".into(), arguments }];
+            return Ok(Reply { calls, ..Reply::default() });
+        };
+        Ok(Reply { text: text.clone(), ..Reply::default() })
+    });
+    let answer = bench.run("ann", "ask", json!({ "question": "What does Fund need?" })).unwrap();
+    let told = answer["result"]["answer"].as_str().unwrap();
+    assert!(told.contains("did not complete") && !told.contains("words_"), "{told}");
+}
+
+#[test]
 fn an_answer_that_names_a_claim_leads_to_the_words_it_rests_on() {
     let bench = Bench::new("[modules]\nreading = true\nask = { model = 'reader' }\n");
     bench.call("calls", "intro", "Vic: We need a big telescope.");

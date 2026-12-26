@@ -5,6 +5,7 @@
 mod common;
 
 use common::{make, read, try_make};
+use fabula_core::http::{Http, Request};
 use fabula_core::protocol::{ErrorClass, PartyKind, Readers};
 use fabula_testkit::{Asked, FakeApi, Told, conformance};
 use serde_json::{Value, json};
@@ -389,4 +390,77 @@ fn a_page_that_is_down_does_not_stop_the_others_and_one_that_is_gone_is_told() {
     let mut adapter = make("web", config, &[], &here());
     let (got, _) = read(&mut *adapter, "pages", None);
     assert_eq!((got.items.len(), got.gone.len(), got.failed.len()), (1, 1, 1));
+}
+
+/// A source of deals whose one answer is `told`, with its key in two headers.
+fn deals_with_keys(url: &str, paging: Value) -> Box<dyn fabula_core::protocol::Adapter> {
+    let mut config = recipe(url, paging);
+    config["headers"]["x-api-key"] = json!("{token}");
+    make("http", config, &[("token", "secret-key")], &here())
+}
+
+fn holds_the_key(asked: &Asked) -> bool {
+    asked.headers.iter().any(|(_, value)| value.contains("secret-key"))
+}
+
+#[test]
+fn a_next_page_elsewhere_is_not_asked_as_the_key_would_go_there() {
+    let elsewhere = deals();
+    let next = format!("{}/deals", elsewhere.url);
+    let place = next.clone();
+    let api = FakeApi::start(move |_| Told::json(&json!({ "data": [], "link": place })));
+    let mut adapter = deals_with_keys(&api.url, json!({ "kind": "link", "next": "link" }));
+    let error = read(&mut *adapter, "deals", None).1.unwrap_err();
+    assert_eq!(error.class, ErrorClass::Permanent);
+    assert!(error.message.contains(&elsewhere.url) && error.message.contains(&api.url), "{error}");
+
+    let link = move || format!("<{next}>; rel=\"next\"");
+    let api = FakeApi::start(move |_| Told::json(&json!([])).header("link", link()));
+    let config = json!({ "repos": ["a/b"], "url": api.url });
+    let mut adapter = make("github", config, &[("token", "secret-key")], &here());
+    assert!(read(&mut *adapter, "a/b issues", None).1.is_err());
+    assert!(api.asked().iter().all(holds_the_key));
+    assert!(elsewhere.asked().is_empty(), "{:?}", elsewhere.asked());
+}
+
+#[test]
+fn a_redirect_takes_the_key_along_to_the_same_place_only() {
+    let elsewhere = deals();
+    for (to, status) in [("", 301), (elsewhere.url.as_str(), 302), (elsewhere.url.as_str(), 307)] {
+        let to = format!("{to}/moved");
+        let api = FakeApi::start(move |asked| match asked.path.as_str() {
+            "/deals" => Told::status(status).header("location", &to),
+            _ => Told::json(&json!({ "data": [{ "id": 9, "name": "Nine", "updated": "2026-01-09" }] })),
+        });
+        let mut adapter = deals_with_keys(&api.url, json!({ "kind": "none" }));
+        let (got, done) = read(&mut *adapter, "deals", None);
+        done.unwrap();
+        let (came, home) = (elsewhere.asked().len(), api.asked());
+        assert!(home.iter().all(holds_the_key));
+        assert_eq!((got.items.len(), home.len()), if status == 301 { (1, 2) } else { (2, 1) }, "{came}");
+    }
+    assert_eq!(elsewhere.asked().len(), 2);
+    assert!(!elsewhere.asked().iter().any(holds_the_key), "{:?}", elsewhere.asked());
+}
+
+#[test]
+fn what_is_posted_is_not_posted_again_elsewhere_and_redirects_end() {
+    let elsewhere = deals();
+    let to = elsewhere.url.clone();
+    let api = FakeApi::start(move |asked| match asked.path.as_str() {
+        "/again" => Told::status(307).header("location", &to),
+        "/seen" => Told::status(303).header("location", "/there"),
+        "/round" => Told::status(302).header("location", "/round"),
+        _ => Told::json(&json!({})),
+    });
+    let http = Http::new();
+    let post = |path: &str| http.once(&Request::post(format!("{}{path}", api.url), json!({ "a": 1 })));
+    assert_eq!(post("/again").unwrap().status, 307);
+    assert!(elsewhere.asked().is_empty());
+    assert_eq!(post("/seen").unwrap().status, 200);
+    assert_eq!(
+        api.asked().last().map(|asked| (asked.path.as_str(), asked.body.as_str())),
+        Some(("/there", ""))
+    );
+    assert!(post("/round").is_err());
 }

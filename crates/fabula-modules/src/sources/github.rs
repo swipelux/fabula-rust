@@ -122,7 +122,7 @@ impl Reader {
             if let Some(newest) = newest {
                 out.checkpoint(json!(newest))?;
             }
-            next = more.map(Request::get);
+            next = more.map(|address| request.at(&address)).transpose()?;
         }
         Ok(())
     }
@@ -138,7 +138,7 @@ impl Reader {
             while let Some(request) = next {
                 let (page, more) = self.get(&request)?;
                 comments.extend(page.as_array().cloned().unwrap_or_default());
-                next = more.map(Request::get);
+                next = more.map(|address| request.at(&address)).transpose()?;
             }
         }
         // How many people pressed a thumb is no news about the thread.

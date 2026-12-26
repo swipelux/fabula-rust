@@ -50,6 +50,8 @@ unless you would rather not be named.
   close, sources are renamed, a copy is put back. Each person is asked what they see, and that is held against what this documentation
   says, worked out without the code that decides.
 - `scripts/break_it.py` breaks each promise on purpose and expects a test to notice. GitHub runs it each week.
+- A key goes only to the host the config gives it for. An answer that names a next page elsewhere is an error, and a redirect to elsewhere
+  is followed without the key.
 - What a source says is data. The tools write in Fabula only, so an instruction hidden in a mail has little to use. One thing goes
   outside, when you turn it on: [tasks and GitHub issues](docs/where-people-are.md#tasks-and-github-issues). Agents cannot use it unless
   you say so. Give an assistant the key of an agent: with a person's key it may do what that person may.

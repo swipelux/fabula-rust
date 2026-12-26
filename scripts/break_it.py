@@ -516,6 +516,21 @@ BREAKS = [
     ("taking a word back takes back what it cited", f"{MODULES}/statements.rs",
      "where thing_id = ?1 and ord = 0", "where thing_id = ?1 order by ord desc limit 1",
      "fabula-modules brain"),
+    ("a next page elsewhere gets the key", f"{CORE}/http.rs",
+     "        if here.origin() != there.origin() {", "        if false && here.origin() != there.origin() {",
+     "fabula-modules adapters"),
+    ("a redirect takes the key anywhere", f"{CORE}/http.rs",
+     "let headers = if here.origin() == there.origin() {", "let headers = if true || here.origin() == there.origin() {",
+     "fabula-modules adapters"),
+    ("a copy is opened into a file that someone else holds", f"{MODULES}/backup.rs",
+     "    let _ = fs::remove_file(to);\n    let mut file = store::create(to)?;", "    let mut file = File::create(to)?;",
+     "fabula-modules years"),
+    ("others may read a new file", f"{CORE}/store.rs",
+     "&mut options, 0o600);", "&mut options, 0o644);",
+     "fabula-modules years"),
+    ("the model is told what broke", f"{MODULES}/ask.rs",
+     "error.told()", "error.to_string()",
+     "fabula-modules brain"),
 ]
 
 

@@ -201,8 +201,7 @@ fn encrypt(from: &Path, to: &Path, key: &str) -> Result<()> {
     let wrong = |error: age::EncryptError| Error::broken(format!("the copy could not be encrypted: {error}"));
     let encryptor =
         Encryptor::with_recipients(std::iter::once(&recipient as &dyn Recipient)).map_err(wrong)?;
-    let file = File::create(to)?;
-    store::restrict(to)?;
+    let file = store::create(to)?;
     let sealed = encryptor.wrap_output(BufWriter::new(file))?;
     let mut packed = zstd::Encoder::new(sealed, 6)?;
     io::copy(&mut BufReader::new(File::open(from)?), &mut packed)?;
@@ -219,8 +218,9 @@ fn decrypt(from: &Path, to: &Path, secret: &str) -> Result<()> {
     };
     let sealed = Decryptor::new_buffered(BufReader::new(File::open(from)?)).map_err(wrong)?;
     let opened = sealed.decrypt(std::iter::once(&identity as &dyn Identity)).map_err(wrong)?;
-    let mut file = File::create(to)?;
-    store::restrict(to)?;
+    // Left by a run that was killed, or put there by someone who waits for what we write.
+    let _ = fs::remove_file(to);
+    let mut file = store::create(to)?;
     zstd::stream::copy_decode(opened, &mut file)?;
     file.sync_all()?;
     Ok(())

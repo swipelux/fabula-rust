@@ -7,15 +7,21 @@ use std::time::{Duration, Instant};
 
 use fabula_protocol::{AdapterError, ErrorClass};
 use serde_json::Value;
+use ureq::RequestBuilder;
+use url::Url;
 
 const TRIES: u32 = 4;
 /// A longer wait than this is the next run's, not this one's.
 const LONGEST_WAIT: Duration = Duration::from_secs(90);
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
+/// Redirects one request follows.
+const MOST_HOPS: usize = 10;
 
 #[derive(Clone)]
 pub struct Http {
     agent: ureq::Agent,
+    /// For one request, with all its redirects.
+    timeout: Duration,
     headers: Vec<(String, String)>,
     pause: Duration,
     last: Arc<Mutex<Option<Instant>>>,
@@ -63,6 +69,49 @@ impl Request {
         self.headers.push((name.to_owned(), value.into()));
         self
     }
+
+    /// The same request at an address that an answer gave, such as that of the next page. The key goes along, so an address at
+    /// another place than this one is an error: else whoever writes the answers could have the key sent to them.
+    pub fn at(&self, address: &str) -> Result<Self, AdapterError> {
+        let unreadable = || AdapterError::permanent("the source gave a next address that cannot be read");
+        let (here, there) = self.toward(address).ok_or_else(unreadable)?;
+        if here.origin() != there.origin() {
+            return Err(AdapterError::permanent(format!(
+                "the source gives a next address at {}, but its key goes to {} only",
+                there.origin().ascii_serialization(),
+                here.origin().ascii_serialization()
+            )));
+        }
+        Ok(Self { url: there.into(), query: Vec::new(), ..self.clone() })
+    }
+
+    /// Where a redirect leads. The headers, which hold the key, go along to the same place only. As in browsers and curl, what was
+    /// posted is not posted again; None when the answer asks for that, or is no redirect.
+    fn led_on(&self, answer: &Response) -> Option<Self> {
+        let posts = self.body.is_some() || !self.form.is_empty();
+        if !(matches!(answer.status, 301..=303) || matches!(answer.status, 307 | 308) && !posts) {
+            return None;
+        }
+        let (here, there) = self.toward(answer.header("location")?)?;
+        let headers = if here.origin() == there.origin() { self.headers.clone() } else { Vec::new() };
+        Some(Self { headers, ..Self::get(there) })
+    }
+
+    /// This address, and the one that `address` means when it is read here.
+    fn toward(&self, address: &str) -> Option<(Url, Url)> {
+        let here = Url::parse(&self.url).ok()?;
+        let there = here.join(address).ok()?;
+        matches!(there.scheme(), "http" | "https").then_some((here, there))
+    }
+
+    /// What every kind of request carries.
+    fn dress<Body>(&self, mut call: RequestBuilder<Body>, timeout: Duration) -> RequestBuilder<Body> {
+        for (name, value) in &self.headers {
+            call = call.header(name, value);
+        }
+        let query = self.query.iter().map(|(name, value)| (name.as_str(), value.as_str()));
+        call.query_pairs(query).config().timeout_global(Some(timeout)).build()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -101,13 +150,14 @@ impl Http {
     /// One whose requests may take this long, for an answer that is worked out while we wait.
     pub fn with_timeout(timeout: Duration) -> Self {
         let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(timeout))
             .timeout_connect(Some(Duration::from_secs(15)))
             .http_status_as_error(false)
+            // We follow them ourselves: the client would take every header but one along to anywhere.
+            .max_redirects(0)
             .user_agent(concat!("fabula/", env!("CARGO_PKG_VERSION")))
             .build()
             .new_agent();
-        Self { agent, headers: Vec::new(), pause: Duration::ZERO, last: Arc::default() }
+        Self { agent, timeout, headers: Vec::new(), pause: Duration::ZERO, last: Arc::default() }
     }
 
     /// Headers every request carries: the key, the version of an API.
@@ -160,33 +210,29 @@ impl Http {
         judge(&response).map_or(Ok(response), Err)
     }
 
-    /// Sends a request once and gives back whatever was answered, an error's own words too.
+    /// Sends a request once and gives back whatever was answered, an error's own words too. A redirect is followed.
     pub fn once(&self, request: &Request) -> Result<Response, AdapterError> {
-        let query = request.query.iter().map(|(name, value)| (name.as_str(), value.as_str()));
-        let headers = || self.headers.iter().chain(&request.headers);
+        let headers = self.headers.iter().chain(&request.headers).cloned().collect();
+        let mut request = Request { headers, ..request.clone() };
+        let begun = Instant::now();
+        for _ in 0..=MOST_HOPS {
+            let answer = self.ask(&request, self.timeout.saturating_sub(begun.elapsed()))?;
+            let Some(next) = request.led_on(&answer) else { return Ok(answer) };
+            request = next;
+        }
+        Err(AdapterError::transient("no answer: it is sent on from one address to the next"))
+    }
+
+    fn ask(&self, request: &Request, timeout: Duration) -> Result<Response, AdapterError> {
+        let url = &request.url;
         let sent = match &request.body {
             None if !request.form.is_empty() => {
-                let mut call = self.agent.post(&request.url).query_pairs(query);
-                for (name, value) in headers() {
-                    call = call.header(name, value);
-                }
-                call.send_form(request.form.iter().map(|(name, value)| (name.as_str(), value.as_str())))
+                let form = request.form.iter().map(|(name, value)| (name.as_str(), value.as_str()));
+                request.dress(self.agent.post(url), timeout).send_form(form)
             }
-            None => {
-                let mut call = self.agent.get(&request.url).query_pairs(query);
-                for (name, value) in headers() {
-                    call = call.header(name, value);
-                }
-                call.call()
-            }
-            Some(body) => {
-                let method = if request.patch { ureq::Agent::patch } else { ureq::Agent::post };
-                let mut call = method(&self.agent, &request.url).query_pairs(query);
-                for (name, value) in headers() {
-                    call = call.header(name, value);
-                }
-                call.send_json(body)
-            }
+            None => request.dress(self.agent.get(url), timeout).call(),
+            Some(body) if request.patch => request.dress(self.agent.patch(url), timeout).send_json(body),
+            Some(body) => request.dress(self.agent.post(url), timeout).send_json(body),
         };
         // The address may carry a key in its query: only what went wrong is said.
         let mut response = sent.map_err(|error| match error {

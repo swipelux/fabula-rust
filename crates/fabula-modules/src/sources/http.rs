@@ -393,7 +393,7 @@ fn following(
                 Some(place) => shape::text_at(body, place),
                 None => answer.header("link").and_then(next_link),
             };
-            address.map(|url| Request { url, query: Vec::new(), ..request.clone() })
+            address.map(|address| request.at(&address)).transpose()?
         }
     })
 }

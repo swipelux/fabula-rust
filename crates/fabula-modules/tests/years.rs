@@ -5,6 +5,7 @@
 mod bench;
 
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -80,6 +81,33 @@ fn a_copy_does_not_open_with_another_key_nor_over_something() {
     let there =
         restore(&copy, &folder.join("other"), Some(&folder.join("fabula.db"))).unwrap_err().to_string();
     assert!(there.contains("is there already"), "{there}");
+}
+
+/// The folder for passing files is everyone's on this machine, and the name there can be guessed.
+#[test]
+fn a_copy_is_not_opened_into_a_file_that_someone_else_may_read() {
+    let (secret, public) = new_key();
+    let files = [("key.pub", public.as_str()), ("key", secret.as_str())];
+    let bench = Bench::with_files("[modules.backup]\nkey = 'file:key.pub'", &files);
+    run(&bench, "backup").unwrap();
+    let folder = bench.folder.path();
+    let copy = copies(&folder.join("backups")).remove(0);
+    let back = folder.join("back.db");
+    for to in [None, Some(back.as_path())] {
+        let beside = to.map_or_else(|| std::env::temp_dir().join("fabula"), Path::to_owned);
+        let part = beside.with_extension(format!("restoring-{}", std::process::id()));
+        fs::write(&part, "").unwrap();
+        let mut held = fs::File::open(&part).unwrap();
+        restore(&copy, &folder.join("key"), to).unwrap();
+        let mut seen = Vec::new();
+        held.read_to_end(&mut seen).unwrap();
+        assert_eq!((seen.len(), part.exists()), (0, false), "{to:?}");
+    }
+    #[cfg(unix)]
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&back).unwrap().permissions()) & 0o777,
+        0o600
+    );
 }
 
 #[test]

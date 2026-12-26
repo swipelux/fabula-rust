@@ -136,7 +136,12 @@ fn look_up(asking: &Asking<'_>, call: String, name: &str, arguments: &Value) -> 
     };
     let text = match found {
         Ok(answer) => answer.to_json().to_string(),
-        Err(error) => json!({ "error": error.to_string() }).to_string(),
+        Err(error) => {
+            if !matches!(error, Error::Refused(_)) {
+                tracing::error!(tool = name, %error, "a call failed");
+            }
+            json!({ "error": error.told() }).to_string()
+        }
     };
     Message::Tool { call, text }
 }
