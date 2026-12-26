@@ -3,7 +3,7 @@
 What a new version changes for whoever runs it. The format of versions is [semantic](https://semver.org); before 1.0 the config may
 change with a minor version, and it says so here. The database always upgrades itself.
 
-## Unreleased
+## 0.1.1
 
 Three ways are closed by which something could get out:
 

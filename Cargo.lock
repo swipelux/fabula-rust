@@ -890,7 +890,7 @@ dependencies = [
 
 [[package]]
 name = "fabula-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -908,7 +908,7 @@ dependencies = [
 
 [[package]]
 name = "fabula-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "fabula-protocol",
@@ -931,7 +931,7 @@ dependencies = [
 
 [[package]]
 name = "fabula-modules"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "age",
  "anthropic",
@@ -963,7 +963,7 @@ dependencies = [
 
 [[package]]
 name = "fabula-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff",
  "serde",
@@ -973,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "fabula-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "fabula-core",
@@ -989,7 +989,7 @@ dependencies = [
 
 [[package]]
 name = "fabula-testkit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fabula-protocol",
  "serde_json",
