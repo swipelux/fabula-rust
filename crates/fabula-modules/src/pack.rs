@@ -30,6 +30,9 @@ pub struct Pack {
     /// What is written down each week.
     #[serde(default)]
     pub measures: Vec<Measure>,
+    /// Views for `query`, over those there are.
+    #[serde(default)]
+    pub views: Vec<OwnView>,
 }
 
 /// Something every conversation is asked.
@@ -165,6 +168,21 @@ pub struct Measure {
     pub needs: Option<String>,
 }
 
+/// A view of the company's own: a question its people and agents ask often, under a name.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnView {
+    /// Its name in a query.
+    pub id: String,
+    /// What a row is.
+    pub about: String,
+    /// One SELECT over the readers' views. Each reader gets the answer from what they may see.
+    pub query: String,
+    /// Left out while there is no such view, as when its module is off.
+    #[serde(default)]
+    pub needs: Option<String>,
+}
+
 impl Pack {
     /// Puts the named packs together. A later one replaces a question or a section of an earlier one that has its name.
     pub fn load(root: &Path, names: &[String]) -> Result<Self> {
@@ -208,6 +226,10 @@ impl Pack {
             self.measures.retain(|held| held.id != measure.id);
             self.measures.push(measure);
         }
+        for view in pack.views {
+            self.views.retain(|held| held.id != view.id);
+            self.views.push(view);
+        }
         open.pop();
         done.push(name.to_owned());
         Ok(())
@@ -244,6 +266,7 @@ impl Pack {
             pack.stages.extend(part.stages);
             pack.same.extend(part.same);
             pack.measures.extend(part.measures);
+            pack.views.extend(part.views);
         }
         Ok(pack)
     }
@@ -257,7 +280,7 @@ fn parse(name: &str, text: &str) -> Result<Pack> {
     };
     let questions = pack.questions.iter().map(|one| &one.id);
     let others = pack.stages.iter().map(|one| &one.id).chain(pack.same.iter().map(|one| &one.id));
-    let measures = pack.measures.iter().map(|one| &one.id);
+    let measures = pack.measures.iter().map(|one| &one.id).chain(pack.views.iter().map(|one| &one.id));
     if let Some(id) = questions.chain(others).chain(measures).find(|id| odd(id)) {
         let what = format!("the id `{id}` must be small letters, digits and _");
         return Err(Error::config(format!("pack {name}"), what));

@@ -5,9 +5,11 @@ mod companies;
 use fabula_core::reader::describe;
 use fabula_core::registry::{Answer, Asking, Tool};
 use fabula_core::rusqlite::ToSql;
-use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, id};
+use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, View, id};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+
+use crate::pack::Pack;
 
 /// Lines of a conversation or a document in one answer, unless asked otherwise, and at most.
 const LINES: usize = 60;
@@ -31,7 +33,10 @@ impl Module for Lookup {
         }
     }
 
-    fn install(&self, _: &Setup<'_>, registry: &mut Registry) -> Result<()> {
+    fn install(&self, setup: &Setup<'_>, registry: &mut Registry) -> Result<()> {
+        for view in Pack::load(&setup.config.root, &setup.config.packs)?.views {
+            registry.view(View::over_views(&view.id, &view.about, &view.query, view.needs));
+        }
         registry.tool(Tool::new(
             "about",
             "What is known here: the sources and how fresh they are, the views `query` can read, and the topics of claims. Start \

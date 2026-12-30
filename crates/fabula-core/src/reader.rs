@@ -28,11 +28,42 @@ pub struct View {
     /// One line for whoever writes a query: what a row is.
     pub about: String,
     pub sql: String,
+    /// It stands on other views and reads no table: a pack wrote it, and it can show nothing they do not.
+    over_views: bool,
+    /// The view it cannot do without. It is left out while there is no such view, as when a module is off.
+    needs: Option<String>,
 }
 
 impl View {
     pub fn new(name: &str, about: &str, sql: &str) -> Self {
-        Self { name: name.into(), about: about.into(), sql: sql.into() }
+        Self { name: name.into(), about: about.into(), sql: sql.into(), over_views: false, needs: None }
+    }
+
+    /// One SELECT over the other views, with no marks: what it reads has its rule already.
+    pub fn over_views(name: &str, about: &str, sql: &str, needs: Option<String>) -> Self {
+        Self { over_views: true, needs, ..Self::new(name, about, sql) }
+    }
+
+    fn make(&self, connection: &Connection, secret: &str, fenced: bool) -> Result<()> {
+        let name = &self.name;
+        // With a limit, though it is none, SQLite keeps what is inside apart from what is outside.
+        let fence = if fenced { " limit -1" } else { "" };
+        let outer =
+            format!("create temp view {name} as select * from (select * from temp.{name}_{secret}{fence})");
+        if self.over_views {
+            // One statement, whatever a pack holds, and inside brackets nothing but a SELECT is grammatical.
+            let sql = self.sql.trim().trim_end_matches(';');
+            let made = connection
+                .execute(&format!("create temp view {name}_{secret} as select * from (\n{sql}\n)"), []);
+            made.and_then(|_| connection.execute(&outer, [])).map_err(|error| {
+                let what = error.to_string().replace(&format!("_{secret}"), "");
+                Error::config(format!("packs: the view `{name}`"), what)
+            })?;
+        } else {
+            let body = self.body()?;
+            connection.execute_batch(&format!("create temp view {name}_{secret} as {body}; {outer}"))?;
+        }
+        Ok(())
     }
 
     fn body(&self) -> Result<String> {
@@ -113,13 +144,7 @@ impl Reader {
             connection.execute("insert into temp.my_audience (id) values (?1)", [audience])?;
         }
         for view in views {
-            let (name, body) = (&view.name, view.body()?);
-            // With a limit, though it is none, SQLite keeps what is inside apart from what is outside.
-            let fence = if fenced { " limit -1" } else { "" };
-            connection.execute_batch(&format!(
-                "create temp view {name}_{secret} as {body};
-                 create temp view {name} as select * from (select * from temp.{name}_{secret}{fence});"
-            ))?;
+            view.make(&connection, &secret, fenced)?;
         }
         connection.set_limit(Limit::SQLITE_LIMIT_LENGTH, 16 * 1024 * 1024)?;
         connection.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, 64 * 1024)?;
@@ -232,6 +257,8 @@ struct Names {
     public: BTreeSet<String>,
     /// The views that may read the tables. Nobody else knows these names.
     inner: BTreeSet<String>,
+    /// What stands behind the views that packs wrote. They may read what a reader may, and no table.
+    over: BTreeSet<String>,
     /// Every table, view and built-in virtual table there is.
     real: BTreeSet<String>,
 }
@@ -239,21 +266,27 @@ struct Names {
 impl Names {
     fn gather(connection: &Connection, views: &[View], secret: &str) -> Result<Self> {
         let public: BTreeSet<String> = views.iter().map(|view| view.name.to_lowercase()).collect();
-        let inner = public.iter().map(|name| format!("{name}_{secret}")).collect();
+        let behind = |over: bool| {
+            let these = views.iter().filter(move |view| view.over_views == over);
+            these.map(|view| format!("{}_{secret}", view.name.to_lowercase())).collect()
+        };
+        let (inner, over) = (behind(false), behind(true));
         let mut statement = connection.prepare(
             "select lower(name) from main.sqlite_schema union select lower(name) from temp.sqlite_schema
              union select lower(name) from pragma_module_list",
         )?;
         let real = statement.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
-        Ok(Self { public, inner, real })
+        Ok(Self { public, inner, over, real })
     }
 
-    fn may_read(&self, table: &str, column: &str, accessor: Option<&str>) -> bool {
+    fn may_read(&self, table: &str, column: &str, accessor: Option<&str>, database: Option<&str>) -> bool {
         if accessor.is_some_and(|accessor| self.inner.contains(accessor)) {
             return true;
         }
         let table = table.to_lowercase();
-        let ours = self.public.contains(&table) || self.inner.contains(&table);
+        // Every view is a temporary one: a table of the same name in the database is none of them.
+        let ours = database != Some("main")
+            && [&self.public, &self.inner, &self.over].iter().any(|names| names.contains(&table));
         // With no column named (`count(*)`) SQLite gives only what the reader wrote. A name that is nothing real is the
         // reader's own, from a `with`: what that reads is asked about on its own.
         let readers_own = column.is_empty() && !self.real.contains(&table) && !table.starts_with("sqlite_");
@@ -269,7 +302,7 @@ fn lock(connection: &mut Connection, views: &[View], secret: &str) -> Result<()>
             AuthAction::Select | AuthAction::Recursive => true,
             AuthAction::Function { function_name } => harmless(function_name),
             AuthAction::Read { table_name, column_name } => {
-                names.may_read(table_name, column_name, ask.accessor)
+                names.may_read(table_name, column_name, ask.accessor, ask.database_name)
             }
             _ => false,
         };
@@ -527,6 +560,53 @@ pub fn kernel_views() -> Vec<View> {
              where exists (select 1 from main.item i where i.source = r.source and {shown i}) group by r.source",
         ),
     ]
+}
+
+/// Leaves out what needs a view there is not.
+pub(crate) fn settle(views: &mut Vec<View>) {
+    loop {
+        let (before, names) =
+            (views.len(), views.iter().map(|view| view.name.clone()).collect::<BTreeSet<_>>());
+        views.retain(|view| view.needs.as_ref().is_none_or(|need| names.contains(need)));
+        if views.len() == before {
+            return;
+        }
+    }
+}
+
+/// Finds what is wrong with the views that packs wrote, before anyone asks them.
+pub(crate) fn check(store: &Store, views: &[View]) -> Result<()> {
+    let (over, ours): (Vec<&View>, Vec<&View>) = views.iter().partition(|view| view.over_views);
+    if over.is_empty() {
+        return Ok(());
+    }
+    // A view with the name of a table would take its place in the SQL of others.
+    let taken: BTreeSet<String> = store.read(|db| {
+        let mut statement = db.prepare(
+            "select lower(name) from sqlite_schema union select lower(name) from pragma_module_list",
+        )?;
+        let names = statement.query_map([], |row| row.get(0))?;
+        Ok(names.collect::<rusqlite::Result<_>>()?)
+    })?;
+    let mut seen: BTreeSet<&str> = ours.iter().map(|view| &*view.name).collect();
+    for view in &over {
+        // SQLite makes these when they are first asked, so no list has them.
+        let built_in = ["json_", "sqlite_", "pragma_"].iter().any(|start| view.name.starts_with(start));
+        if built_in || taken.contains(&view.name) || !seen.insert(&view.name) {
+            let what = "there is something of that name in Fabula already; take another";
+            return Err(Error::config(format!("packs: the view `{}`", view.name), what));
+        }
+    }
+    let reader = Reader::with_audiences(store, Vec::new(), views)?;
+    for view in over {
+        reader.query(&format!("select * from {}", view.name), &[], 0).map_err(|error| {
+            let hint = "; where a module gives that view, write `needs = \"its name\"`";
+            let what = error.to_string();
+            let hint = if what.contains("only the views") { hint } else { "" };
+            Error::config(format!("packs: the view `{}`", view.name), format!("{what}{hint}"))
+        })?;
+    }
+    Ok(())
 }
 
 /// What a query may read, by view: its columns and what a row is.

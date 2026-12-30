@@ -5,6 +5,7 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **Views in a pack:** a question that is asked often gets a name (`[[views]]`), and answers each reader with what they may see.
 - **Modules of your own:** `fabula-cli` is a library too, so a company builds a `fabula` with its own modules in its own repository. See
   [docs/modules.md](docs/modules.md).
 - **Twenty** can be read: companies, people, deals, notes and tasks, by the built-in recipe `twenty`, in the cloud or on your own server.
