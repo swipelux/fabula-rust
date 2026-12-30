@@ -4,10 +4,6 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
-use aws_lc_rs::rand::SystemRandom;
-use aws_lc_rs::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
-use base64::Engine;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use fabula_core::http::{Http, Request};
 use fabula_core::protocol::{AdapterError, SecretSpec, Timestamp};
 use fabula_core::registry::SourceSetup;
@@ -15,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::shape::text_at;
+use super::token::{ask_token, signed};
 
 const TOKEN: &str = "https://oauth2.googleapis.com/token";
 const DIRECTORY: &str = "https://admin.googleapis.com/admin/directory/v1/users";
@@ -220,58 +217,4 @@ pub fn token_by_refresh(source: &SourceSetup, address: &str) -> Result<String, A
     let (form, address) = refresh(source, address.to_owned())?;
     ask_token(&source.http, &Request { form, ..Request::get(address) }, "the mail provider")
         .map(|(token, _)| token)
-}
-
-/// A token and how many seconds it holds.
-fn ask_token(http: &Http, request: &Request, whom: &str) -> Result<(String, i64), AdapterError> {
-    let answer = http.once(request)?;
-    let told = answer.json().unwrap_or_default();
-    match (text_at(&told, "access_token"), answer.status) {
-        (Some(token), _) => Ok((token, told["expires_in"].as_i64().unwrap_or(3_600))),
-        (None, 500..=599 | 429) => Err(AdapterError::transient(format!("{whom} gave no token now"))),
-        (None, status) => {
-            let words = ["error", "error_description"].iter().filter_map(|name| text_at(&told, name));
-            let words = words.collect::<Vec<_>>().join(": ");
-            Err(AdapterError::auth(format!("{whom} gave no token ({status}): {words}")))
-        }
-    }
-}
-
-/// A JSON Web Token signed with an RSA key, as Google wants it.
-fn signed(claims: &Value, key: &str) -> Result<String, AdapterError> {
-    let wrong = || AdapterError::config("the service account's `private_key` cannot be read");
-    let body: String = key.lines().filter(|line| !line.starts_with("-----")).map(str::trim).collect();
-    let der = STANDARD.decode(body).map_err(|_| wrong())?;
-    let key = RsaKeyPair::from_pkcs8(&der).map_err(|_| wrong())?;
-    let head = URL_SAFE_NO_PAD.encode(json!({ "alg": "RS256", "typ": "JWT" }).to_string());
-    let text = format!("{head}.{}", URL_SAFE_NO_PAD.encode(claims.to_string()));
-    let mut signature = vec![0; key.public_modulus_len()];
-    key.sign(&RSA_PKCS1_SHA256, &SystemRandom::new(), text.as_bytes(), &mut signature)
-        .map_err(|_| wrong())?;
-    Ok(format!("{text}.{}", URL_SAFE_NO_PAD.encode(signature)))
-}
-
-#[cfg(test)]
-mod tests {
-    use aws_lc_rs::encoding::AsDer;
-    use aws_lc_rs::rsa::{KeyPair, KeySize};
-    use aws_lc_rs::signature::{KeyPair as _, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
-
-    use super::*;
-
-    #[test]
-    fn what_is_signed_holds_against_the_public_key() {
-        let pair = KeyPair::generate(KeySize::Rsa2048).unwrap();
-        let der = STANDARD.encode(pair.as_der().unwrap().as_ref() as &[u8]);
-        let lines: Vec<&str> =
-            der.as_bytes().chunks(64).map(|line| std::str::from_utf8(line).unwrap()).collect();
-        // Put together here, so that who looks for leaked keys does not stop at this file.
-        let edge = |word: &str| format!("-----{word} PRIVATE KEY-----");
-        let pem = format!("{}\n{}\n{}\n", edge("BEGIN"), lines.join("\n"), edge("END"));
-        let token = signed(&json!({ "sub": "ann@acme.test" }), &pem).unwrap();
-        let (text, signature) = token.rsplit_once('.').unwrap();
-        let public = UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, pair.public_key());
-        public.verify(text.as_bytes(), &URL_SAFE_NO_PAD.decode(signature).unwrap()).unwrap();
-        assert!(signed(&json!({}), &format!("{}\nabc\n", edge("BEGIN"))).is_err());
-    }
 }

@@ -46,10 +46,10 @@ organisation = "company.name"
 domain = "company.domain"
 ```
 
-**Built-in recipes** need no file: `config = { recipe = "attio" }`. There are `attio`, `calendly`, `github-releases`, `granola`,
+**Built-in recipes** need no file: `config = { recipe = "attio" }`. There are `attio`, `calendly`, `docusign`, `github-releases`, `granola`,
 `heyreach`, `stripe` and `twenty`. Each was run against the real service, and a new one is taken only when it was. To add fields you made yourself, name
 them by stream: `config = { recipe = "twenty", fields = { opportunities = { region = "region" } } }`. `at = { opportunities = "inStageSince" }` takes the
-date of a stream's records from another place. To change more, copy
+date of a stream's records from another place, and `query = { opportunities = { filter = "…" } }` asks its list for less. To change more, copy
 [its file](../crates/fabula-modules/recipes) beside your config: your own comes first.
 
 - **A place** is a dotted path: `company.domain`, `emails.0`. For the addresses, domains and keys of one party `*` takes every one of a
@@ -106,10 +106,42 @@ items = "data"                 # a list in the answer, with `paging` as above: e
 into = "guests"                # where it is put in the item
 ```
 
+```toml
+[[streams.more]]
+each = "documents"             # asked once for each of a list in the item, which the templates know as `each`
+only = { at = "type", is = ["content"] }
+path = "/envelopes/{id}/documents/{each.id}"
+file = "{each.name}"           # the answer is a file with this name
+into = "says"                  # a place in that one of the list
+```
+
+- **A file becomes text:** PDF, Word, Excel, PowerPoint and plain ones, [as from a mail](sources.md#what-files-say). At `into` stand its `name`, its
+  `parts` (pages) and, where it could not be read, `why`. `said = [{ list = "documents.*.says.parts", text = "{}" }]` makes them the text of
+  the document.
 - **Each item costs a request.** So a full read passes over an item that lies before the last read by its `changes.field`: it is held as
   it is.
 - **`path` may be an address that the item gives,** `"{url}/guests"`. It must be at the host of `base`: the key goes nowhere else.
 - **An item that is not there when it is asked for** is gone. One of which a part is missing is told as failed, and holds up no other.
+
+## Signing in
+
+Where a key is not what is sent with each request but is changed for a token first:
+
+```toml
+[sign_in]
+url = "https://accounts.example.com/oauth/token"
+form = { grant_type = "client_credentials", client_id = "{client_id}", client_secret = "{client_secret}" }
+```
+
+The names in braces are secrets of the source, and the token is `{token}` in `headers`. It is asked for anew before it runs out. A service that wants a
+signed paper (a JWT) gets one: what `jwt` says, with the times, signed with the secret `private_key`.
+
+```toml
+[sign_in]
+url = "https://accounts.example.com/oauth/token"
+form = { grant_type = "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion = "{jwt}" }
+jwt = { iss = "{app}", sub = "{user}", aud = "accounts.example.com", scope = "read" }      # `app` and `user` from `vars`
+```
 
 ## Who said what
 

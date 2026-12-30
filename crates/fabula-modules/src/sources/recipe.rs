@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use super::shape::{self, FieldShape, OneOf, Shape};
+use super::token::SignIn;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +24,9 @@ pub struct Recipe {
     /// What the recipe leaves open is this, unless the source's own `vars` say otherwise.
     #[serde(default)]
     vars: BTreeMap<String, String>,
+    /// How to get `{token}`, where the source's key is not what is sent with a request.
+    #[serde(default)]
+    pub sign_in: Option<SignIn>,
     /// Asked once before anything is listed. What each answers fills `{name.place}` in a path or a query.
     #[serde(default)]
     pub first: BTreeMap<String, First>,
@@ -76,6 +80,12 @@ fn id() -> String {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct More {
+    /// The place of a list in the item. It is asked for each of them, which the templates know as `{each.name}`, and `into` is a place in it.
+    #[serde(default)]
+    pub each: Option<String>,
+    /// Only for those of the list that say so.
+    #[serde(default)]
+    pub only: Option<Only>,
     /// A template of the item, or an address that the item itself gives, at the same host as `base`.
     pub path: String,
     #[serde(default)]
@@ -88,6 +98,23 @@ pub struct More {
     /// Where in the item the answer is put. Without it the answer takes the place of the item: it is the item, asked for by its id.
     #[serde(default)]
     pub into: Option<String>,
+    /// The answer is a file, and this a template of its name. What it says is put into the item: `parts`, its pages, or `why` there are none.
+    #[serde(default)]
+    pub file: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Only {
+    at: String,
+    is: Vec<String>,
+}
+
+impl More {
+    pub fn is_for(&self, one: &Value) -> bool {
+        let told = |only: &Only| shape::text_at(one, &only.at).is_some_and(|told| only.is.contains(&told));
+        self.only.as_ref().is_none_or(told)
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -227,6 +254,12 @@ impl Recipe {
             left.map_or(Ok(()), |_| Err(format!("`{text}` leaves something open that `vars` does not give")))
         };
         whole(&mut self.base, &[])?;
+        if let Some(sign_in) = &mut self.sign_in {
+            whole(&mut sign_in.url, &[])?;
+            sign_in.jwt.values_mut().try_for_each(|claim| whole(claim, &[]))?;
+            // What else these leave open are secrets.
+            sign_in.form.values_mut().for_each(|value| put(value, &vars));
+        }
         let told: Vec<&String> = first.keys().collect();
         for stream in &mut self.streams {
             whole(&mut stream.path, &told)?;
@@ -236,6 +269,9 @@ impl Recipe {
             }
             // What else these leave open is the item's.
             for more in &mut stream.more {
+                if more.each.is_some() && more.into.is_none() {
+                    return Err(format!("`more` with `each` needs `into`, in {}", stream.name));
+                }
                 put(&mut more.path, &vars);
                 more.query.values_mut().for_each(|value| put(value, &vars));
             }
@@ -249,25 +285,28 @@ impl Recipe {
         Ok(self)
     }
 
-    /// Adds the company's own fields and dates. A field with the name of a recipe's takes its place.
+    /// Adds the company's own fields and dates, and what else it wants to ask with. What has the name of a recipe's takes its place.
     pub fn with(
         mut self,
         fields: BTreeMap<String, BTreeMap<String, FieldShape>>,
         dates: BTreeMap<String, String>,
+        query: BTreeMap<String, BTreeMap<String, String>>,
     ) -> Result<Self, String> {
+        for (name, query) in query {
+            self.stream("query", &name)?.query.extend(query);
+        }
         for (name, fields) in fields {
-            self.shape("fields", &name)?.fields.extend(fields);
+            self.stream("fields", &name)?.document.fields.extend(fields);
         }
         for (name, place) in dates {
-            self.shape("at", &name)?.at = Some(OneOf::One(place));
+            self.stream("at", &name)?.document.at = Some(OneOf::One(place));
         }
         Ok(self)
     }
 
-    fn shape(&mut self, word: &str, name: &str) -> Result<&mut Shape, String> {
+    fn stream(&mut self, word: &str, name: &str) -> Result<&mut StreamRecipe, String> {
         let known = self.streams.iter().map(|one| &*one.name).collect::<Vec<_>>().join(", ");
         let found = self.streams.iter_mut().find(|stream| stream.name == name);
-        let found = found.ok_or_else(|| format!("`{word}` names no stream `{name}`; there are {known}"))?;
-        Ok(&mut found.document)
+        found.ok_or_else(|| format!("`{word}` names no stream `{name}`; there are {known}"))
     }
 }

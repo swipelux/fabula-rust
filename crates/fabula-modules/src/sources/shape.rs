@@ -245,7 +245,8 @@ pub fn take_out(value: &mut Value, place: &str) {
     }
 }
 
-fn here<'a>(value: &'a mut Value, place: &str) -> Option<&'a mut Value> {
+/// What stands at a place, to be changed.
+pub fn here<'a>(value: &'a mut Value, place: &str) -> Option<&'a mut Value> {
     let mut here = value;
     for step in place.split('.').filter(|step| !step.is_empty()) {
         here = match here {

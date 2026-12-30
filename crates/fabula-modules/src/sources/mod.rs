@@ -14,6 +14,7 @@ pub(crate) mod shape;
 mod slack;
 mod sql;
 mod talk;
+mod token;
 mod web;
 
 use fabula_core::registry::AdapterKind;

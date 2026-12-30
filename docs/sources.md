@@ -165,6 +165,30 @@ secrets = { token = "env:HEYREACH_KEY" }
 - **Outreach that nobody answered** is searched like all else, and no model reads it: `reading = { answered_only = ["linkedin"] }` names the
   channels where that is so. Add your own, or say `[]`.
 
+## Agreements
+
+**DocuSign:** each envelope with who sent it, who signs, how far it is, and the text of its papers. It needs an app of your own (Settings, Apps and
+Keys) with an RSA key pair, and once the consent of the person it reads for. [The recipe](../crates/fabula-modules/recipes/docusign.toml) says how.
+
+```toml
+[sources.agreements]
+adapter = "http"
+every = "1h"
+audience = "owners"
+secrets = { private_key = "file:secrets/docusign.pem" }
+
+[sources.agreements.config]
+recipe = "docusign"
+vars = { integration_key = "…", user = "…", account = "…", host = "https://eu.docusign.net" }   # all from Apps and Keys
+query = { envelopes = { user_id = "…" } }                                                       # only what this user sends
+```
+
+- **Everyone in `audience` sees all of it,** also what is signed with an employee or an investor. So give it an audience that may, or name a sender
+  whose envelopes are all of one kind.
+- **DocuSign has no right that only reads.** The recipe asks for lists and papers and sends nothing, but the key could do more: keep it as you
+  keep a password.
+- **An envelope is read again when its status changes.** One that was taken back stays, with `voided` as its status and why.
+
 ## Databases
 
 `sql` runs queries you write on Postgres or SQLite, read-only. See [recipes](recipes.md). Give it a user that may read only what the
@@ -213,6 +237,6 @@ A [recipe](recipes.md) for an API that lists JSON, or [a program of your own](ad
 | `gmail`, `google_calendar` | Google Workspace, with a service account |
 | `ics` | Made-up calendars only |
 | `github`, `web`, `sql` (Postgres) | The live services |
-| `http` with `attio`, `calendly`, `github-releases`, `granola`, `heyreach`, `stripe` | The live services |
+| `http` with `attio`, `calendly`, `docusign`, `github-releases`, `granola`, `heyreach`, `stripe` | The live services |
 | `http` with `twenty` | Twenty 2 on a server of its own. Not yet: its cloud |
 | `slack` | Public channels of a live workspace. Private ones: a stand-in only |

@@ -1,0 +1,73 @@
+# DocuSign: agreements, who signs them and how far they are, with the text of the papers.
+#
+# In Settings, Apps and Keys, make an app, add an RSA key pair and give the app the redirect address you like. Then consent once, as the person
+# it reads for: https://account.docusign.com/oauth/auth?response_type=code&scope=signature%20impersonation&client_id=<integration
+# key>&redirect_uri=<that address>. DocuSign has no right that only reads; this recipe asks for lists and papers, and sends nothing.
+#
+# vars = { integration_key = "…", user = "<the user's id>", account = "<the account's API id>", host = "https://eu.docusign.net" }, all of them
+# from that page. The secret is `private_key`, the whole of it.
+#
+# It gives every envelope that person may see in the account. Only what one of you sends: query = { envelopes = { user_id = "<that user's id>" } }
+base = "{host}/restapi/v2.1/accounts/{account}"
+headers = { authorization = "Bearer {token}" }
+# DocuSign takes 3,000 requests an hour for one account.
+pause_ms = 1200
+vars = { since = "2010-01-01", sign_in = "account.docusign.com" }
+
+[sign_in]
+url = "https://{sign_in}/oauth/token"
+form = { grant_type = "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion = "{jwt}" }
+jwt = { iss = "{integration_key}", sub = "{user}", aud = "{sign_in}", scope = "signature impersonation" }
+
+[[streams]]
+name = "envelopes"
+path = "/envelopes"
+query = { from_date = "{since}T00:00:00Z", include = "recipients,custom_fields,documents", count = "100" }
+items = "envelopes"
+id = "{envelopeId}"
+paging = { kind = "offset", param = "start_position", size = 100 }
+changes = { param = "from_date", field = "statusChangedDateTime", back = "1h" }
+leave_out = ["lastModifiedDateTime", "sender.ipAddress", "envelopeDocuments.*.pages"]
+
+# Each paper but DocuSign's own certificate of who signed when.
+[[streams.more]]
+each = "envelopeDocuments"
+only = { at = "type", is = ["content"] }
+path = "/envelopes/{envelopeId}/documents/{each.documentId}"
+file = "{each.name}"
+into = "says"
+
+[streams.document]
+kind = "text"
+channel = "agreement"
+title = "{emailSubject}"
+url = "https://apps.docusign.com/send/documents/details/{envelopeId}"
+at = ["completedDateTime", "sentDateTime", "createdDateTime"]
+noise = [{ at = "status", is = ["created"], why = "a draft" }]
+said = [{ list = "envelopeDocuments.*.says.parts", text = "{}" }]
+
+[streams.document.fields]
+status = "status"
+papers = "envelopeDocuments.*.says.name"
+not_read = "envelopeDocuments.*.says.why"
+sent_at = "sentDateTime"
+signed_at = "completedDateTime"
+voided_at = "voidedDateTime"
+voided_because = "voidedReason"
+
+[[streams.document.parties]]
+name = "sender.userName"
+email = "sender.email"
+role = "sender"
+
+[[streams.document.parties]]
+list = "recipients.signers"
+name = "name"
+email = "email"
+role = "signer"
+
+[[streams.document.parties]]
+list = "recipients.carbonCopies"
+name = "name"
+email = "email"
+role = "cc"

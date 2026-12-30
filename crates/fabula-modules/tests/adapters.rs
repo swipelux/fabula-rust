@@ -295,6 +295,13 @@ fn every_built_in_recipe_is_whole() {
         ("stripe", json!({})),
         ("github-releases", json!({ "repo": "a/b" })),
         ("twenty", at_home()),
+        ("granola", json!({})),
+        ("calendly", json!({})),
+        ("heyreach", json!({})),
+        (
+            "docusign",
+            json!({ "integration_key": "a", "user": "u", "account": "c", "host": "https://x.test" }),
+        ),
     ] {
         let config = json!({ "recipe": name, "vars": vars });
         assert!(!make("http", config, &[("token", "t")], &here()).streams().unwrap().is_empty());

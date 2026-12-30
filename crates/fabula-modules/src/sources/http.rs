@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 
 use super::recipe::{Changes, More, Paging, Recipe, StreamRecipe};
 use super::shape::{self, FieldShape};
+use super::token::Held;
+use crate::files::{self, FileText};
 
 /// More pages than this in one read means the paging goes round in circles.
 const MOST_PAGES: usize = 10_000;
@@ -22,6 +24,7 @@ const MOST_PAGES: usize = 10_000;
 const BUILT_IN: &[(&str, &str)] = &[
     ("attio", include_str!("../../recipes/attio.toml")),
     ("calendly", include_str!("../../recipes/calendly.toml")),
+    ("docusign", include_str!("../../recipes/docusign.toml")),
     ("github-releases", include_str!("../../recipes/github-releases.toml")),
     ("granola", include_str!("../../recipes/granola.toml")),
     ("heyreach", include_str!("../../recipes/heyreach.toml")),
@@ -43,6 +46,9 @@ struct Config {
     /// Another place for the date of a stream's documents: a deal's day it came to its stage, where the company keeps one.
     #[serde(default)]
     at: BTreeMap<String, String>,
+    /// More to ask a list with, by stream, beside what the recipe asks.
+    #[serde(default)]
+    query: BTreeMap<String, BTreeMap<String, String>>,
     /// Or the recipe itself.
     #[serde(flatten)]
     inline: BTreeMap<String, Value>,
@@ -68,6 +74,7 @@ impl AdapterKind for Http {
                     "vars": { "type": "object", "description": "What the recipe leaves open, such as `{repo}` in a path" },
                     "fields": { "type": "object", "description": "Fields of your own, by stream, beside those of the recipe: \
                                 { deals = { region = \"custom.region\" } }" },
+                    "query": { "type": "object", "description": "More to ask a stream's list with: { deals = { pipeline = \"sales\" } }" },
                     "at": { "type": "object", "description": "Another place for a stream's date: { deals = \"custom.in_stage_since\" }" }
                 }
             }),
@@ -89,14 +96,19 @@ impl AdapterKind for Http {
         };
         let recipe = recipe
             .filled(&config.vars)
-            .and_then(|recipe| recipe.with(config.fields, config.at))
+            .and_then(|recipe| recipe.with(config.fields, config.at, config.query))
             .map_err(wrong)?;
         let pause = std::time::Duration::from_millis(recipe.pause_ms);
         let secrets = json!(source.secrets);
-        let mut client = source.http.with_pause(pause);
+        let mut client = source.http.clone().with_pause(pause);
         let mut missing = None;
+        let mut late = Vec::new();
         for (name, value) in &recipe.headers {
             match shape::fill(value, &secrets) {
+                // It waits for the token that signing in gives.
+                _ if recipe.sign_in.is_some() && value.contains("{token}") => {
+                    late.push((name.clone(), value.clone()))
+                }
                 Some(value) => client = client.with_header(name, value),
                 None => {
                     missing =
@@ -104,7 +116,8 @@ impl AdapterKind for Http {
                 }
             }
         }
-        Ok(Box::new(Reader { recipe, http: client, missing, told: None }))
+        let entrance = Entrance { http: source.http, secrets: source.secrets, late, held: Held::default() };
+        Ok(Box::new(Reader { recipe, http: client, missing, told: None, entrance }))
     }
 
     fn shapes(&self, source: &SourceSetup) -> Result<String, AdapterError> {
@@ -150,7 +163,20 @@ struct Reader {
     missing: Option<String>,
     /// What the recipe's `first` questions answered, once they were asked.
     told: Option<Value>,
+    entrance: Entrance,
 }
+
+/// What signing in takes, and the token it gave.
+struct Entrance {
+    /// Without the headers of the recipe: they are not for the server that gives tokens.
+    http: http::Http,
+    secrets: BTreeMap<String, String>,
+    /// Headers that hold the token.
+    late: Vec<(String, String)>,
+    held: Held,
+}
+
+const LACKS: &str = "a part of it is not there; check `more.path`";
 
 /// One answer of a list, and all that follow it.
 struct Pages<'a> {
@@ -169,7 +195,14 @@ impl Reader {
         if let Some(missing) = &self.missing {
             return Err(AdapterError::config(missing.clone()));
         }
-        Ok(Some(self.http.send(request)?).filter(|answer| !answer.is_missing()))
+        let mut request = request.clone();
+        if let Some(how) = &self.recipe.sign_in {
+            let token = self.entrance.held.token(&self.entrance.http, how, &self.entrance.secrets)?;
+            for (name, value) in &self.entrance.late {
+                request = request.header(name, value.replace("{token}", &token));
+            }
+        }
+        Ok(Some(self.http.send(&request)?).filter(|answer| !answer.is_missing()))
     }
 
     fn get(&self, request: &Request) -> Result<http::Response, AdapterError> {
@@ -243,31 +276,70 @@ impl Reader {
     /// The item with all that its stream asks for beside the list. None when the source, asked for it by its id, has it no more.
     fn whole(&self, stream: &StreamRecipe, mut item: Value) -> Result<Option<Value>, AdapterError> {
         for more in &stream.more {
-            let request = self.about(more, &item)?;
-            let found = match &more.items {
-                None => match self.ask(&request)? {
-                    Some(answer) => answer.json()?,
-                    None if more.into.is_none() => return Ok(None),
-                    None => {
-                        return Err(AdapterError::permanent("a part of it is not there; check `more.path`"));
-                    }
-                },
-                Some(items) => {
-                    let mut all = Vec::new();
-                    let list = Pages { items, paging: &more.paging };
-                    self.pages(request, &list, &mut |page| {
-                        all.extend(page);
-                        Ok(())
-                    })?;
-                    Value::Array(all)
-                }
-            };
-            match &more.into {
-                Some(place) => shape::put_in(&mut item, place, found),
-                None => item = found,
+            if let Some(list) = &more.each {
+                self.each(more, list, &mut item)?;
+                continue;
+            }
+            match (self.more(more, &item)?, &more.into) {
+                (Some(found), Some(place)) => shape::put_in(&mut item, place, found),
+                (Some(found), None) => item = found,
+                (None, None) => return Ok(None),
+                (None, Some(_)) => return Err(AdapterError::permanent(LACKS)),
             }
         }
         Ok(Some(item))
+    }
+
+    /// Asks for more about every one of a list in the item.
+    fn each(&self, more: &More, list: &str, item: &mut Value) -> Result<(), AdapterError> {
+        let mut about = item.clone();
+        let all = shape::each_at(item, list).into_iter().cloned().collect::<Vec<_>>();
+        for (place, one) in all.into_iter().enumerate().filter(|(_, one)| more.is_for(one)) {
+            about["each"] = one;
+            let found = self.more(more, &about)?.ok_or_else(|| AdapterError::permanent(LACKS))?;
+            if let Some((held, into)) = shape::here(item, &format!("{list}.{place}")).zip(more.into.as_ref())
+            {
+                shape::put_in(held, into, found);
+            }
+        }
+        Ok(())
+    }
+
+    /// The answer to one more question. None when nothing is there.
+    fn more(&self, more: &More, item: &Value) -> Result<Option<Value>, AdapterError> {
+        let request = self.about(more, item)?;
+        if let Some(name) = &more.file {
+            let name = shape::fill(name, item).unwrap_or_else(|| "a file with no name".into());
+            return self.file(Request { file: true, ..request }, name).map(|file| Some(json!(file)));
+        }
+        let Some(items) = &more.items else {
+            return self.ask(&request)?.map(|answer| answer.json()).transpose();
+        };
+        let mut all = Vec::new();
+        self.pages(request, &Pages { items, paging: &more.paging }, &mut |page| {
+            all.extend(page);
+            Ok(())
+        })?;
+        Ok(Some(Value::Array(all)))
+    }
+
+    /// What a file says. One that is not given says so in its place, and holds up nothing else.
+    fn file(&self, request: Request, name: String) -> Result<FileText, AdapterError> {
+        let none = |why: &str| FileText { name: name.clone(), why: Some(why.into()), ..FileText::default() };
+        let answer = match self.ask(&request) {
+            Ok(Some(answer)) => answer,
+            Ok(None) => return Ok(none("not read: the source has it no more")),
+            Err(error) if error.class == ErrorClass::Permanent => {
+                return Ok(none("not read: the source does not give it"));
+            }
+            Err(error) => return Err(error),
+        };
+        // By what the source gives, not by its name: some keep the name of what they made a PDF of.
+        let ending = files::ending("", answer.header("content-type").unwrap_or_default());
+        Ok(match ending.or_else(|| files::ending(&name, "")) {
+            Some(ending) => files::read_as(&name, ending, &answer.bytes),
+            None => none("not read: such a file has no text"),
+        })
     }
 
     /// The question about one item.
