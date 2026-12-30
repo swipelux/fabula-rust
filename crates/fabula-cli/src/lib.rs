@@ -14,6 +14,7 @@
 #![allow(clippy::print_stdout, reason = "it is what a command is for")]
 
 mod ask;
+mod elsewhere;
 mod eval;
 mod manage;
 mod run;
@@ -23,7 +24,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::parser::ValueSource;
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use fabula_core::{Brain, Clock, Config, Module};
 
 /// A company brain that can prove what it says.
@@ -33,12 +35,14 @@ use fabula_core::{Brain, Clock, Config, Module};
     version,
     about,
     after_help = "Any other word is a tool: `fabula search invoices`, `fabula find acme`, \
-`fabula open item_…`. `fabula tools` lists them."
+`fabula open item_…`. `fabula tools` lists them. With --at they are asked of a Fabula elsewhere."
 )]
 struct Cli {
     /// The config file.
     #[arg(long, short, global = true, env = "FABULA_CONFIG", default_value = "fabula.toml")]
     config: PathBuf,
+    #[command(flatten)]
+    elsewhere: elsewhere::Elsewhere,
     #[command(subcommand)]
     command: Command,
 }
@@ -158,7 +162,13 @@ enum Command {
 
 /// The whole program, with these modules: reads the command line and does what it says.
 pub fn main(modules: &[Box<dyn Module>]) -> ExitCode {
-    let cli = Cli::parse();
+    let given = Cli::command().get_matches();
+    let cli = Cli::from_arg_matches(&given).unwrap_or_else(|error| error.exit());
+    let asks_tools = matches!(cli.command, Command::Tool(_) | Command::Tools);
+    if !asks_tools && given.value_source("at") == Some(ValueSource::CommandLine) {
+        eprintln!("only tools can be asked elsewhere; run this one beside the database");
+        return ExitCode::FAILURE;
+    }
     log(matches!(cli.command, Command::Run { .. }));
     match go(cli, modules) {
         Ok(true) => ExitCode::SUCCESS,
@@ -197,6 +207,19 @@ const fn asks_nobody(command: &Command) -> bool {
 
 /// False when it ran and found something wrong.
 fn go(cli: Cli, modules: &[Box<dyn Module>]) -> Result<bool> {
+    match &cli.command {
+        Command::Tool(words) => {
+            if let Some(desk) = cli.elsewhere.desk()? {
+                return desk.ask(words).map(|()| true);
+            }
+        }
+        Command::Tools => {
+            if let Some(desk) = cli.elsewhere.desk()? {
+                return desk.tools().map(|()| true);
+            }
+        }
+        _ => {}
+    }
     if let Command::Init { name, email } = &cli.command {
         return manage::init(&cli.config, name, email).map(|()| true);
     }
