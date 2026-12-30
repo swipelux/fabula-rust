@@ -20,11 +20,18 @@ pub struct Parse {
     adapters: Mutex<BTreeMap<String, Box<dyn Adapter>>>,
     /// The document version of each source's adapter.
     versions: Mutex<BTreeMap<String, u32>>,
+    /// What of each source's settings shapes its documents.
+    shapes: BTreeMap<String, String>,
 }
 
 impl Parse {
-    pub fn new(config: Arc<Config>, workshop: Workshop, versions: BTreeMap<String, u32>) -> Self {
-        Self { config, workshop, adapters: Mutex::default(), versions: Mutex::new(versions) }
+    pub fn new(
+        config: Arc<Config>,
+        workshop: Workshop,
+        versions: BTreeMap<String, u32>,
+        shapes: BTreeMap<String, String>,
+    ) -> Self {
+        Self { config, workshop, adapters: Mutex::default(), versions: Mutex::new(versions), shapes }
     }
 
     fn versions(&self) -> MutexGuard<'_, BTreeMap<String, u32>> {
@@ -70,7 +77,10 @@ impl Step for Parse {
         let us: Vec<_> = self.config.people.values().map(|person| (&person.email, &person.keys)).collect();
         let company = (&self.config.company.domains, &self.config.company.shared_domains);
         let version = self.versions().get(source).copied().unwrap_or_default();
-        id::hash_parts(&["2", &version.to_string(), &format!("{company:?}{us:?}")])
+        let (version, words) = (version.to_string(), format!("{company:?}{us:?}"));
+        let shapes = self.shapes.get(source).filter(|shapes| !shapes.is_empty());
+        let parts = ["2", &version, &words].into_iter().chain(shapes.map(String::as_str));
+        id::hash_parts(&parts.collect::<Vec<_>>())
     }
 
     fn minds_audience(&self) -> bool {

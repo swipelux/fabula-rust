@@ -6,7 +6,7 @@ mod common;
 
 use common::{make, read, try_make};
 use fabula_core::http::{Http, Request};
-use fabula_core::protocol::{ErrorClass, PartyKind, Readers};
+use fabula_core::protocol::{Adapter, Document, ErrorClass, Key, PartyKind, Readers};
 use fabula_testkit::{Asked, FakeApi, Told, conformance};
 use serde_json::{Value, json};
 
@@ -290,12 +290,140 @@ fn a_recipe_pages_in_the_body_or_by_the_last_id_and_leaves_out_what_only_flicker
 
 #[test]
 fn every_built_in_recipe_is_whole() {
-    for (name, vars) in
-        [("attio", json!({})), ("stripe", json!({})), ("github-releases", json!({ "repo": "a/b" }))]
-    {
+    for (name, vars) in [
+        ("attio", json!({})),
+        ("stripe", json!({})),
+        ("github-releases", json!({ "repo": "a/b" })),
+        ("twenty", at_home()),
+    ] {
         let config = json!({ "recipe": name, "vars": vars });
         assert!(!make("http", config, &[("token", "t")], &here()).streams().unwrap().is_empty());
     }
+}
+
+fn at_home() -> Value {
+    json!({ "api": "https://crm.acme.test/rest", "app": "https://crm.acme.test" })
+}
+
+/// Twenty as its version 2 answers: two on a page, a cursor also after the last one, and `updatedAt[gte]:…` for what changed.
+fn twenty() -> FakeApi {
+    FakeApi::start(|ask| {
+        let name = ask.path.trim_start_matches('/').to_owned();
+        let one = |n: usize| {
+            let id = format!("{name}-{n}");
+            let changed = format!("2026-01-0{n}T00:00:00.000Z");
+            let targets = json!([{ "targetCompanyId": "companies-1", "targetPersonId": null },
+                                 { "targetCompanyId": null, "targetPersonId": "people-1" }]);
+            json!({ "id": id, "createdAt": "2025-12-01T00:00:00.000Z", "updatedAt": changed, "position": ask.query.len(),
+                "searchVector": "x", "name": if name == "people" { json!({ "firstName": "Vic", "lastName": "" }) }
+                    else if name == "workspaceMembers" { json!({ "firstName": "Ann", "lastName": "Lee" }) } else { json!("Fund") },
+                "userEmail": "ann@acme.test", "domainName": { "primaryLinkUrl": "https://fund.test/" },
+                "emails": { "primaryEmail": "vic@fund.test" }, "companyId": "companies-1", "ownerId": "workspaceMembers-1",
+                "accountOwnerId": null, "pointOfContactId": "people-1", "stage": "PROPOSAL",
+                "amount": { "amountMicros": 12_500_000_000_i64, "currencyCode": "EUR" }, "region": "North",
+                "title": "Asked for a demo", "status": "TODO", "dueAt": "2026-01-09T00:00:00.000Z", "createdBy": { "name": "Ann Lee" },
+                "bodyV2": { "blocknote": "[…]", "markdown": "They want it in *euros*." },
+                "noteTargets": targets, "taskTargets": targets })
+        };
+        let since =
+            ask.param("filter").map(|filter| filter.strip_prefix("updatedAt[gte]:").unwrap().to_owned());
+        let all: Vec<Value> = (1..=5).map(one).collect();
+        let all = all
+            .into_iter()
+            .filter(|one| since.as_deref().is_none_or(|since| one["updatedAt"].as_str().unwrap() >= since));
+        let after = ask.param("starting_after").unwrap_or_default().to_owned();
+        let page: Vec<Value> = all.filter(|one| one["id"].as_str().unwrap() > &*after).take(2).collect();
+        let cursor = page.last().map(|last| last["id"].clone());
+        let mut data = serde_json::Map::new();
+        data.insert(name, json!(page));
+        Told::json(&json!({ "data": data, "pageInfo": { "endCursor": cursor } }))
+    })
+}
+
+/// The built-in recipe on the stand-in, with one field of the company's own.
+struct Crm {
+    api: FakeApi,
+    folder: tempfile::TempDir,
+}
+
+impl Crm {
+    fn new() -> Self {
+        let recipe = include_str!("../recipes/twenty.toml").replace("pause_ms = 700", "pause_ms = 0");
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("ours.toml"), recipe).unwrap();
+        Self { api: twenty(), folder }
+    }
+
+    fn adapter(&self) -> Box<dyn Adapter> {
+        let vars = json!({ "api": self.api.url, "app": "https://crm.acme.test" });
+        let fields = json!({ "opportunities": { "region": "region" } });
+        let config = json!({ "recipe": "ours.toml", "vars": vars, "fields": fields });
+        make("http", config, &[("token", "x")], self.folder.path())
+    }
+
+    /// What the first record of a stream says.
+    fn first(&self, stream: &str) -> Document {
+        let mut adapter = self.adapter();
+        let (got, done) = read(&mut *adapter, stream, None);
+        assert_eq!((got.items.len(), done.is_ok()), (5, true), "{stream}");
+        let (id, item) = got.items.into_iter().next().unwrap();
+        let raw = item.body.bytes();
+        let text = String::from_utf8_lossy(&raw);
+        assert!(!["position", "searchVector", "updatedAt"].iter().any(|word| text.contains(word)), "{text}");
+        adapter.normalize(stream, &id, &raw).unwrap()
+    }
+}
+
+#[test]
+fn twenty_is_read_whole_and_then_by_what_changed() {
+    let crm = Crm::new();
+    let found = conformance::problems(&mut || crm.adapter());
+    assert!(found.is_empty(), "{found:?}");
+    let (all, _) = read(&mut *crm.adapter(), "companies", None);
+    assert_eq!(all.cursor, Some(json!("2026-01-05T00:00:00.000Z")));
+    let (later, _) = read(&mut *crm.adapter(), "companies", Some(json!("2026-01-04T00:00:00.000Z")));
+    assert_eq!(later.items.keys().collect::<Vec<_>>(), ["companies-4", "companies-5"]);
+    assert_eq!(later.items["companies-4"].changed_at.unwrap().to_string(), "2026-01-04T00:00:00Z");
+}
+
+#[test]
+fn a_company_a_person_and_a_member_of_twenty_are_known_by_what_ties_them() {
+    let crm = Crm::new();
+    let member = crm.first("workspaceMembers");
+    assert_eq!(member.title.as_deref(), Some("Ann Lee"));
+    let keys = [Key::new("twenty_member", "workspaceMembers-1"), Key::email("ann@acme.test")];
+    assert_eq!(member.parties[0].keys, keys);
+    let company = crm.first("companies");
+    assert_eq!(company.url.as_deref(), Some("https://crm.acme.test/object/company/companies-1"));
+    let keys = [Key::new("twenty_company", "companies-1"), Key::domain("https://fund.test/")];
+    assert_eq!(company.parties[0].organisation.as_ref().unwrap().keys, keys);
+    assert_eq!(company.parties.len(), 1, "nobody owns it");
+    let person = crm.first("people");
+    assert_eq!((person.title.as_deref(), person.parties[0].name.as_deref()), (Some("Vic"), Some("Vic")));
+}
+
+#[test]
+fn a_deal_a_note_and_a_task_of_twenty_say_whom_they_are_about() {
+    let crm = Crm::new();
+    let deal = crm.first("opportunities");
+    assert_eq!((deal.title.as_deref(), &deal.fields["value"]), (Some("Fund (PROPOSAL)"), &json!(12_500.0)));
+    assert_eq!(deal.fields["region"], "North", "a field of the company's own");
+    assert_eq!(deal.parties[2].keys, [Key::new("twenty_member", "workspaceMembers-1")]);
+    for note in ["notes", "tasks"].map(|stream| crm.first(stream)) {
+        assert_eq!(note.segments[0].text, "They want it in *euros*.");
+        let about: Vec<_> =
+            note.parties.iter().filter(|party| party.role.as_deref() == Some("about")).collect();
+        assert_eq!(about[0].organisation.as_ref().unwrap().keys, [Key::new("twenty_company", "companies-1")]);
+        assert_eq!(about[1].keys, [Key::new("twenty_person", "people-1")]);
+    }
+}
+
+#[test]
+fn a_field_of_a_stream_the_recipe_does_not_have_is_a_mistake() {
+    let config =
+        json!({ "recipe": "twenty", "vars": at_home(), "fields": { "deals": { "region": "region" } } });
+    let error = try_make("http", config, &[("token", "t")], &here()).err().unwrap();
+    assert!(error.message.contains("no stream `deals`; there are workspaceMembers, companies"), "{error}");
 }
 
 #[test]

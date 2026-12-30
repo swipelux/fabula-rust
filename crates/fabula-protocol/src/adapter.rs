@@ -115,7 +115,12 @@ pub enum Body {
 impl Body {
     pub fn bytes(&self) -> Vec<u8> {
         match self {
-            Self::Json(value) => value.to_string().into_bytes(),
+            Self::Json(value) => {
+                // Whether a map sorts its keys by itself hangs on what else is built into the program.
+                let mut value = value.clone();
+                value.sort_all_objects();
+                value.to_string().into_bytes()
+            }
             Self::Text(text) => text.clone().into_bytes(),
         }
     }

@@ -77,6 +77,25 @@ impl Workshop {
         self.build(name, BTreeMap::new())
     }
 
+    /// What of a source's settings shapes the documents made of what is stored. A program says so by its version.
+    pub(crate) fn shapes(&self, name: &str) -> Result<String> {
+        let source = self.source(name)?;
+        if source.adapter == PROCESS {
+            return Ok(String::new());
+        }
+        Ok(self.kind(name, source)?.shapes(&self.setup(name, source, BTreeMap::new()))?)
+    }
+
+    fn setup(&self, name: &str, source: &config::Source, secrets: BTreeMap<String, String>) -> SourceSetup {
+        SourceSetup {
+            name: name.to_owned(),
+            config: source.config.clone(),
+            secrets,
+            http: Http::new(),
+            root: self.config.root.clone(),
+        }
+    }
+
     fn build(&self, name: &str, secrets: BTreeMap<String, String>) -> Result<Box<dyn Adapter>> {
         let source = self.source(name)?;
         if source.adapter == PROCESS {
@@ -84,14 +103,7 @@ impl Workshop {
             let program = command(name, source)?;
             return Ok(Box::new(ProcessAdapter::start(&program, &self.config.root, settings, secrets)?));
         }
-        let setup = SourceSetup {
-            name: name.to_owned(),
-            config: source.config.clone(),
-            secrets,
-            http: Http::new(),
-            root: self.config.root.clone(),
-        };
-        Ok(self.kind(name, source)?.build(setup)?)
+        Ok(self.kind(name, source)?.build(self.setup(name, source, secrets))?)
     }
 }
 

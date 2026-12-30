@@ -1,0 +1,163 @@
+# Twenty: companies, people, deals, notes and tasks. In Settings, APIs & Webhooks, make a key with a role that may only read.
+#
+# On its own server:  vars = { api = "https://crm.acme.example/rest", app = "https://crm.acme.example" }
+# In the cloud:       vars = { api = "https://api.twenty.com/rest", app = "https://acme.twenty.com" }
+#
+# Fields you made yourself: fields = { opportunities = { region = "region" } }, by the name Twenty's API gives them.
+base = "{api}"
+headers = { authorization = "Bearer {token}" }
+# Twenty takes 100 requests a minute for one key.
+pause_ms = 700
+
+# Who has an account: whoever owns a deal or a task is named by an id of these.
+[[streams]]
+name = "workspaceMembers"
+path = "/workspaceMembers"
+query = { limit = "200" }
+items = "data.workspaceMembers"
+paging = { kind = "cursor", next = "pageInfo.endCursor", param = "starting_after" }
+leave_out = ["searchVector", "position", "updatedAt", "updatedBy", "avatarUrl"]
+
+[streams.document]
+kind = "record"
+channel = "crm"
+title = "{name.firstName + name.lastName}"
+at = "createdAt"
+fields = { job = "jobTitle" }
+
+[[streams.document.parties]]
+name = "name.firstName + name.lastName"
+email = "userEmail"
+keys = { twenty_member = "id" }
+
+[[streams]]
+name = "companies"
+path = "/companies"
+query = { limit = "200" }
+items = "data.companies"
+paging = { kind = "cursor", next = "pageInfo.endCursor", param = "starting_after" }
+changes = { param = "filter", value = "updatedAt[gte]:{since}", field = "updatedAt" }
+# These change with nothing said: the place on a board, the words of Twenty's own search.
+leave_out = ["searchVector", "position", "updatedAt", "updatedBy"]
+
+[streams.document]
+kind = "record"
+channel = "crm"
+title = "{name}"
+url = "{app}/object/company/{id}"
+at = "createdAt"
+fields = { country = "address.addressCountry", city = "address.addressCity", linkedin = "linkedinLink.primaryLinkUrl", employees = "employees", revenue = { micros = "annualRevenue.amountMicros" }, revenue_currency = "annualRevenue.currencyCode" }
+
+[[streams.document.parties]]
+organisation = "name"
+domain = "domainName.primaryLinkUrl"
+organisation_keys = { twenty_company = "id" }
+
+[[streams.document.parties]]
+role = "owner"
+keys = { twenty_member = "accountOwnerId" }
+
+[[streams]]
+name = "people"
+path = "/people"
+query = { limit = "200" }
+items = "data.people"
+paging = { kind = "cursor", next = "pageInfo.endCursor", param = "starting_after" }
+changes = { param = "filter", value = "updatedAt[gte]:{since}", field = "updatedAt" }
+leave_out = ["searchVector", "position", "updatedAt", "updatedBy", "avatarUrl", "avatarFile"]
+
+[streams.document]
+kind = "record"
+channel = "crm"
+title = "{name.firstName + name.lastName}"
+url = "{app}/object/person/{id}"
+at = "createdAt"
+fields = { job = "jobTitle", linkedin = "linkedinLink.primaryLinkUrl" }
+
+[[streams.document.parties]]
+name = "name.firstName + name.lastName"
+email = "emails.primaryEmail"
+role = "contact"
+keys = { twenty_person = "id" }
+organisation_keys = { twenty_company = "companyId" }
+
+[[streams]]
+name = "opportunities"
+path = "/opportunities"
+query = { limit = "200" }
+items = "data.opportunities"
+paging = { kind = "cursor", next = "pageInfo.endCursor", param = "starting_after" }
+changes = { param = "filter", value = "updatedAt[gte]:{since}", field = "updatedAt" }
+leave_out = ["searchVector", "position", "updatedAt", "updatedBy"]
+
+[streams.document]
+kind = "record"
+channel = "crm"
+title = "{name} ({stage})"
+url = "{app}/object/opportunity/{id}"
+at = "createdAt"
+fields = { stage = "stage", value = { micros = "amount.amountMicros" }, currency = "amount.currencyCode", closes = { date = "closeDate" } }
+
+[[streams.document.parties]]
+organisation_keys = { twenty_company = "companyId" }
+
+[[streams.document.parties]]
+role = "contact"
+keys = { twenty_person = "pointOfContactId" }
+
+[[streams.document.parties]]
+role = "owner"
+keys = { twenty_member = "ownerId" }
+
+# What a note or a task is about stands in lists of their own, and a change there is none of the note's. So these are read whole each
+# time.
+[[streams]]
+name = "notes"
+path = "/notes"
+query = { limit = "200", depth = "1" }
+items = "data.notes"
+paging = { kind = "cursor", next = "pageInfo.endCursor", param = "starting_after" }
+# The same words twice more, for Twenty's own editor.
+leave_out = ["bodyV2.blocknote", "bodyV2.tiptap", "searchVector", "position", "updatedAt", "updatedBy", "attachments"]
+
+[streams.document]
+kind = "text"
+channel = "note"
+title = "{title}"
+url = "{app}/object/note/{id}"
+at = "createdAt"
+text = ["bodyV2.markdown"]
+fields = { by = "createdBy.name" }
+
+[[streams.document.parties]]
+list = "noteTargets"
+role = "about"
+keys = { twenty_person = "targetPersonId" }
+organisation_keys = { twenty_company = "targetCompanyId" }
+
+[[streams]]
+name = "tasks"
+path = "/tasks"
+query = { limit = "200", depth = "1" }
+items = "data.tasks"
+paging = { kind = "cursor", next = "pageInfo.endCursor", param = "starting_after" }
+leave_out = ["bodyV2.blocknote", "bodyV2.tiptap", "searchVector", "position", "updatedAt", "updatedBy", "attachments", "assignee"]
+
+[streams.document]
+kind = "record"
+channel = "crm"
+title = "{title} ({status})"
+url = "{app}/object/task/{id}"
+at = "createdAt"
+text = ["bodyV2.markdown"]
+fields = { status = "status", due = { date = "dueAt" }, by = "createdBy.name" }
+
+[[streams.document.parties]]
+role = "owner"
+keys = { twenty_member = "assigneeId" }
+
+[[streams.document.parties]]
+list = "taskTargets"
+role = "about"
+keys = { twenty_person = "targetPersonId" }
+organisation_keys = { twenty_company = "targetCompanyId" }

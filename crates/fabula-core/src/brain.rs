@@ -19,7 +19,7 @@ use crate::registry::{Answer, Asking, Job, Module, Registry, Service, Setup, Too
 use crate::steps::{Engine, Lane};
 use crate::workshop::Workshop;
 use crate::{
-    Clock, Config, Error, Reader, Result, Stop, Store, Who, audience, clock, collect, config, store,
+    Clock, Config, Error, Reader, Result, Stop, Store, Who, audience, clock, collect, config, id, store,
 };
 
 /// How long to wait before a service that ended is started again: at first, and at most.
@@ -72,7 +72,7 @@ impl Brain {
             store.migrate(owner, changes)?;
         }
         let workshop = Workshop::new(config.clone(), registry.adapters.clone());
-        let parse = Arc::new(Parse::new(config.clone(), workshop.clone(), BTreeMap::new()));
+        let parse = Arc::new(Parse::new(config.clone(), workshop.clone(), BTreeMap::new(), BTreeMap::new()));
         let mut brain = Self { config, store, registry, models, workshop, parse, settled: Mutex::default() };
         brain.add_parse()?;
         brain.registry.check()?;
@@ -96,7 +96,7 @@ impl Brain {
     /// The kernel's own step. A program's version is the one it last told: asking starts it, which looking something up must not.
     fn add_parse(&mut self) -> Result<()> {
         self.workshop.check()?;
-        let mut versions = BTreeMap::new();
+        let (mut versions, mut shapes) = (BTreeMap::new(), BTreeMap::new());
         for name in self.config.sources.keys() {
             let version = if self.workshop.is_program(name) {
                 let held = self.store.read(|db| store::get(db, &version_key(name)))?;
@@ -105,10 +105,26 @@ impl Brain {
                 self.workshop.info(name)?.document_version
             };
             versions.insert(name.clone(), version);
+            shapes.insert(name.clone(), self.shapes(name)?);
         }
-        self.parse = Arc::new(Parse::new(self.config.clone(), self.workshop.clone(), versions));
+        self.parse = Arc::new(Parse::new(self.config.clone(), self.workshop.clone(), versions, shapes));
         self.registry.steps.push(self.parse.clone());
         Ok(())
+    }
+
+    /// What shapes a source's documents. One whose recipe cannot be read now keeps what it had: its items are as they were.
+    fn shapes(&self, name: &str) -> Result<String> {
+        let key = format!("shapes.{name}");
+        let held = self.store.read(|db| store::get(db, &key))?.unwrap_or_default();
+        let now = match self.workshop.shapes(name) {
+            Ok(now) if now.is_empty() => now,
+            Ok(now) => id::hash_parts(&[&now]),
+            Err(_) => return Ok(held),
+        };
+        if now != held {
+            self.store.write(|tx| store::set(tx, &key, &now))?;
+        }
+        Ok(now)
     }
 
     /// Once for each source in the life of a Fabula: what it was started with stays so, whatever another is started with later.

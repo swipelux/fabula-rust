@@ -12,7 +12,7 @@ use fabula_core::registry::{AdapterKind, SourceSetup};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::shape::{self, Shape};
+use super::shape::{self, FieldShape, Shape};
 
 /// More pages than this in one read means the paging goes round in circles.
 const MOST_PAGES: usize = 10_000;
@@ -22,6 +22,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("attio", include_str!("../../recipes/attio.toml")),
     ("github-releases", include_str!("../../recipes/github-releases.toml")),
     ("stripe", include_str!("../../recipes/stripe.toml")),
+    ("twenty", include_str!("../../recipes/twenty.toml")),
 ];
 
 /// A wrong word is caught when the recipe is read.
@@ -32,6 +33,9 @@ struct Config {
     /// What the recipe leaves open: `{repo}` in a path or a query.
     #[serde(default)]
     vars: BTreeMap<String, String>,
+    /// Fields of the company's own, by stream, beside those the recipe names.
+    #[serde(default)]
+    fields: BTreeMap<String, BTreeMap<String, FieldShape>>,
     /// Or the recipe itself.
     #[serde(flatten)]
     inline: BTreeMap<String, Value>,
@@ -127,8 +131,15 @@ fn plain_id() -> String {
 struct Changes {
     /// The query parameter that takes a time.
     param: String,
+    /// What is sent there, when it is more than the time: `updated_at>{since}`.
+    #[serde(default = "since")]
+    value: String,
     /// The place in an item of the time it changed.
     field: String,
+}
+
+fn since() -> String {
+    "{since}".into()
 }
 
 pub struct Http;
@@ -148,7 +159,9 @@ impl AdapterKind for Http {
                     "recipe": { "type": "string", "description": format!("A recipe file, from the config's own folder, or a \
                                 built-in one: {}. Or write the recipe here: base, headers, pause_ms, streams",
                                 BUILT_IN.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")) },
-                    "vars": { "type": "object", "description": "What the recipe leaves open, such as `{repo}` in a path" }
+                    "vars": { "type": "object", "description": "What the recipe leaves open, such as `{repo}` in a path" },
+                    "fields": { "type": "object", "description": "Fields of your own, by stream, beside those of the recipe: \
+                                { deals = { region = \"custom.region\" } }" }
                 }
             }),
             secrets: vec![SecretSpec {
@@ -167,8 +180,8 @@ impl AdapterKind for Http {
             Some(name) => toml::from_str(&text(&source, name)?).map_err(|e| wrong(e.to_string()))?,
             None => serde_json::from_value(json!(config.inline)).map_err(|e| wrong(e.to_string()))?,
         };
-        let vars = json!(config.vars);
-        let recipe = recipe.filled(&vars).map_err(wrong)?;
+        let recipe =
+            recipe.filled(&config.vars).and_then(|recipe| recipe.with(config.fields)).map_err(wrong)?;
         let pause = std::time::Duration::from_millis(recipe.pause_ms);
         let secrets = json!(source.secrets);
         let mut client = source.http.with_pause(pause);
@@ -183,6 +196,17 @@ impl AdapterKind for Http {
             }
         }
         Ok(Box::new(Reader { recipe, http: client, missing }))
+    }
+
+    fn shapes(&self, source: &SourceSetup) -> Result<String, AdapterError> {
+        let config: Config = source.config()?;
+        let recipe: Value = match &config.recipe {
+            Some(name) => toml::from_str(&text(source, name)?)
+                .map_err(|error| AdapterError::config(format!("sources.{}: {error}", source.name)))?,
+            None => json!(config.inline),
+        };
+        let own = |key: &str| source.config.get(key).cloned().unwrap_or_default();
+        Ok(json!([shape::documents(&recipe["streams"]), own("vars"), own("fields")]).to_string())
     }
 }
 
@@ -205,17 +229,37 @@ fn text(source: &SourceSetup, name: &std::path::Path) -> Result<String, AdapterE
 }
 
 impl Recipe {
-    /// Puts the source's `vars` where a path or a query leaves something open.
-    fn filled(mut self, vars: &Value) -> Result<Self, String> {
+    /// Puts the source's `vars` where the address, a path or a query leaves something open.
+    fn filled(mut self, vars: &BTreeMap<String, String>) -> Result<Self, String> {
+        let given = json!(vars);
         let fill = |text: &String| {
-            shape::fill(text, vars)
+            shape::fill(text, &given)
                 .ok_or_else(|| format!("`{text}` leaves something open that `vars` does not give"))
         };
+        self.base = fill(&self.base)?;
         for stream in &mut self.streams {
             stream.path = fill(&stream.path)?;
             for value in stream.query.values_mut() {
                 *value = fill(value)?;
             }
+            // What else a link leaves open is the item's.
+            if let Some(url) = &mut stream.document.url {
+                for (name, value) in vars {
+                    *url = url.replace(&format!("{{{name}}}"), value);
+                }
+            }
+        }
+        Ok(self)
+    }
+
+    /// Adds the company's own fields. One with the name of a recipe's takes its place.
+    fn with(mut self, own: BTreeMap<String, BTreeMap<String, FieldShape>>) -> Result<Self, String> {
+        for (name, fields) in own {
+            let known = self.streams.iter().map(|one| &*one.name).collect::<Vec<_>>().join(", ");
+            let stream = self.streams.iter_mut().find(|stream| stream.name == name);
+            let stream =
+                stream.ok_or_else(|| format!("`fields` names no stream `{name}`; there are {known}"))?;
+            stream.document.fields.extend(fields);
         }
         Ok(self)
     }
@@ -250,7 +294,7 @@ impl Reader {
         request.body.clone_from(&stream.body);
         request.query = stream.query.iter().map(|(name, value)| (name.clone(), value.clone())).collect();
         if let (Some(changes), Some(since)) = (&stream.changes, since) {
-            request = request.query(&changes.param, since);
+            request = request.query(&changes.param, changes.value.replace("{since}", since));
         }
         match &stream.paging {
             Paging::Page { param, first, .. } => with(&request, param, &(*first).into()),
@@ -332,13 +376,14 @@ fn page(stream: &StreamRecipe, body: &Value) -> Result<Vec<Value>, AdapterError>
 }
 
 fn raw(stream: &StreamRecipe, mut item: Value) -> Result<RawItem, AdapterError> {
+    // Before anything is left out: the time of the change may be what flickers.
+    let changed_at =
+        stream.changes.as_ref().and_then(|changes| shape::date(shape::at(&item, &changes.field)?));
     for place in &stream.leave_out {
         shape::take_out(&mut item, place);
     }
     let id = shape::fill(&stream.id, &item)
         .ok_or_else(|| AdapterError::permanent(format!("an item has nothing at `id = \"{}\"`", stream.id)))?;
-    let changed_at =
-        stream.changes.as_ref().and_then(|changes| shape::date(shape::at(&item, &changes.field)?));
     Ok(RawItem { id, body: Body::Json(item), changed_at, readers: Readers::AsConfigured })
 }
 

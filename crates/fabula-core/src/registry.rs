@@ -57,6 +57,12 @@ pub trait AdapterKind: Send + Sync {
     fn info(&self) -> AdapterInfo;
 
     fn build(&self, source: SourceSetup) -> Result<Box<dyn Adapter>, AdapterError>;
+
+    /// What of a source's settings shapes the documents made of what is stored, such as the fields a recipe names. When it changes they
+    /// are made again. Empty when nothing does: then only a new `document_version` has them made again.
+    fn shapes(&self, _: &SourceSetup) -> Result<String, AdapterError> {
+        Ok(String::new())
+    }
 }
 
 /// What an adapter is given for one source: its own config and secrets, and nothing of any other's.

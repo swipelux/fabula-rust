@@ -80,6 +80,10 @@ impl AdapterKind for Sql {
         };
         Ok(Box::new(Reader { config, place }))
     }
+
+    fn shapes(&self, source: &SourceSetup) -> Result<String, AdapterError> {
+        Ok(json!(super::shape::documents(&source.config["streams"])).to_string())
+    }
 }
 
 enum Place {

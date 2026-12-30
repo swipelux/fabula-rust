@@ -46,15 +46,18 @@ organisation = "company.name"
 domain = "company.domain"
 ```
 
-**Built-in recipes** need no file: `config = { recipe = "attio" }`. There are `attio`, `stripe` and `github-releases`. Each was run
-against the real service, and a new one is taken only when it was. To change one, copy
+**Built-in recipes** need no file: `config = { recipe = "attio" }`. There are `attio`, `twenty`, `stripe` and
+`github-releases`. Each was run against the real service, and a new one is taken only when it was. To add fields you made yourself, name
+them by stream: `config = { recipe = "twenty", fields = { opportunities = { region = "region" } } }`. To change more, copy
 [its file](../crates/fabula-modules/recipes) beside your config: your own comes first.
 
 - **A place** is a dotted path: `company.domain`, `emails.0`. For the addresses, domains and keys of one party `*` takes every one of a
   list: `domains.*.domain`. **A template** holds places in braces. When one of them is empty the
-  whole template is left out, so no half-made name is shown.
+  whole template is left out, so no half-made name is shown. Places joined with ` + ` are one text, without those that are empty:
+  `name.first + name.last`.
 - **A field** is a place too. Where the number alone would mislead, say what it is: `due = { date = "due_date" }` for seconds since 1970, and
-  `total = { cents = "total", currency = "currency" }` for an amount in the smallest unit, so that 1250 of eur becomes 12.5.
+  `total = { cents = "total", currency = "currency" }` for an amount in the smallest unit, so that 1250 of eur becomes 12.5, and
+  `total = { micros = "total" }` for one in millionths.
 - **Paging:**
 
   | `kind` | For an API that | Settings |
@@ -67,12 +70,16 @@ against the real service, and a new one is taken only when it was. To change one
   | `link` | gives the next address, at the same host as `base` | `next` (its place), or none for the `Link` header |
 
 - **`changes`** is for an API that can list what changed since a time: the parameter that takes it, and where an item says when it
-  changed. Without it everything is read each time, which is also how a deletion is noticed.
+  changed. Without it everything is read each time, which is also how a deletion is noticed. Where the parameter takes more than the
+  time, say so: `changes = { param = "filter", value = "updated_at>{since}", field = "updated_at" }`.
 - **`body`** makes the request a POST with that JSON, for APIs that list so. The paging then goes into the body too.
 - **`leave_out`** names what changes with nothing said: a signed link, a counter, "last seen". It is not kept, so it makes no new
   revision each time.
-- **`vars`** fill what a path or a query leaves open, so one recipe serves many: `path = "/repos/{repo}/releases"` with
+- **`vars`** fill what `base`, a path, a query or a link leaves open, so one recipe serves many: `path = "/repos/{repo}/releases"` with
   `config = { recipe = "github-releases", vars = { repo = "owner/name" } }`.
+
+- **When you change what a recipe says of a document,** what is stored is told anew at the next start, with nothing asked again. That needs
+  what you name to be stored: take it out of `leave_out` and it comes with the next full read.
 
 Try it: `fabula check <source>`, then `fabula test-adapter <source>`.
 

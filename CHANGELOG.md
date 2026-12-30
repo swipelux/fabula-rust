@@ -3,6 +3,15 @@
 What a new version changes for whoever runs it. The format of versions is [semantic](https://semver.org); before 1.0 the config may
 change with a minor version, and it says so here. The database always upgrades itself.
 
+## Unreleased
+
+- **Twenty** can be read: companies, people, deals, notes and tasks, by the built-in recipe `twenty`, in the cloud or on your own server.
+- **A recipe takes fields of your own** beside it (`fields`), an address of your own in `base` (`vars`), a filter for what changed
+  (`changes.value`), amounts in millionths (`micros`) and a name that stands in two places (` + `).
+- **A changed recipe reaches what is stored.** Before, only items that came in later were told by it. So at the first start with this version
+  all that came by a recipe or a query is told anew once, which takes some minutes for a hundred thousand records.
+- **Fixed:** a server that sent the same record with its keys in another order made a new revision of it.
+
 ## 0.1.1
 
 Three ways are closed by which something could get out:

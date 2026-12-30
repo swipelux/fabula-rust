@@ -112,7 +112,7 @@ Agents get `about`, `find`, `companies`, `search`, `open` and `query` (one SELEC
 | `slack` | Channels; a private one shows only to its members |
 | `sql` | Rows of your own Postgres or SQLite, by queries you write |
 | `web` | Pages you watch, and every change of what they say |
-| `http` | Any API that lists JSON, by a [recipe](docs/recipes.md). No code. Built in: Attio, Stripe, GitHub releases |
+| `http` | Any API that lists JSON, by a [recipe](docs/recipes.md). No code. Built in: Attio, Twenty, Stripe, GitHub releases |
 | `process` | Whatever [your own program](docs/adapter-protocol.md) reads, in any language |
 
 `fabula adapters slack` tells its settings and the least rights its key needs. [Sources](docs/sources.md) says how to get each key,
