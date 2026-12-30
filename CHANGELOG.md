@@ -5,6 +5,10 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **What files say:** the text of PDF, Word, Excel, PowerPoint and plain files is searched and shown with the mail or the message they came with
+  (Slack: `files = true`), and `folder` reads them too. No picture is read. Each file is read by a program of its own, with no key and with a
+  limit of time and memory. New mails have it from now on; `files = false` turns it off. See
+  [docs/sources.md](docs/sources.md#what-files-say).
 - **Granola, Calendly and HeyReach** can be read: calls with their transcripts, bookings with the answers in the form, conversations on
   LinkedIn. Three built-in recipes, no code.
 - **A recipe can ask for more about each item** (`more`), ask something once before it lists (`first`), and tell who said what (`said`). So

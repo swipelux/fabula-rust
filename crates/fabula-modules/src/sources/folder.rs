@@ -1,6 +1,6 @@
 //! Files in a folder: notes, documents, call transcripts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -14,6 +14,10 @@ use serde_json::json;
 
 use super::shape::date;
 use super::talk::place_of;
+use crate::files;
+
+/// Kept as they are. Of any other the text is taken out first.
+const TEXT: &[&str] = &["json", "md", "txt", "vtt"];
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,7 +30,8 @@ struct Config {
 }
 
 fn readable() -> Vec<String> {
-    ["md", "txt", "vtt", "json"].map(String::from).to_vec()
+    let text = TEXT.iter().chain(files::ENDINGS).map(ToString::to_string);
+    text.collect::<BTreeSet<_>>().into_iter().collect()
 }
 
 pub struct Folder;
@@ -115,7 +120,7 @@ impl Adapter for Reader {
             let id = path.strip_prefix(&self.folder).unwrap_or(&path).to_string_lossy().replace('\\', "/");
             let changed = fs::metadata(&path).and_then(|held| held.modified()).ok();
             let changed_at = changed.and_then(|at| Timestamp::try_from(at).ok());
-            match fs::read_to_string(&path) {
+            match text(&path) {
                 Ok(text) => out.item(RawItem {
                     id,
                     body: Body::Text(text),
@@ -123,7 +128,6 @@ impl Adapter for Reader {
                     readers: Readers::AsConfigured,
                 })?,
                 Err(error) => {
-                    let error = AdapterError::permanent(format!("not readable as text: {error}"));
                     out.failed(ItemFailure { id: Some(id), error })?;
                 }
             }
@@ -135,13 +139,15 @@ impl Adapter for Reader {
         // Windows saves lines with \r\n and may put a byte order mark first. Either would hide the header, and with it
         // who took part and who may read the file.
         let text = String::from_utf8_lossy(raw).trim_start_matches('\u{feff}').replace("\r\n", "\n");
-        let extension = Path::new(id).extension().map(|extension| extension.to_string_lossy().to_lowercase());
+        let extension = ending(Path::new(id));
         if extension.as_deref() == Some("json") {
             return serde_json::from_str(&text).map_err(|error| {
                 AdapterError::permanent(format!("not a document in Fabula's shape: {error}"))
             });
         }
-        let (header, body) = header(&text);
+        // Only a text file has a header. What stands at the top of another is its writer's word, and must not say who may read it.
+        let own = extension.as_deref().is_some_and(|ending| TEXT.contains(&ending));
+        let (header, body) = if own { header(&text) } else { (BTreeMap::new(), &*text) };
         let name = Path::new(id).file_stem().map(|stem| stem.to_string_lossy().into_owned());
         let at = header
             .get("date")
@@ -150,7 +156,7 @@ impl Adapter for Reader {
         let channel = header.get("channel").or(self.config.channel.as_ref());
         let mut document = Document {
             channel: channel.map_or(usual, String::as_str).to_owned(),
-            title: header.get("title").cloned().or_else(|| first_heading(body)).or(name),
+            title: header.get("title").cloned().or_else(|| first_heading(body).filter(|_| own)).or(name),
             url: header.get("url").cloned(),
             at: at.transpose().map_err(AdapterError::permanent)?,
             parties: header.get("participants").map(|list| people(list)).unwrap_or_default(),
@@ -167,6 +173,28 @@ impl Adapter for Reader {
             document.noise = Some("an empty file".into());
         }
         Ok(document)
+    }
+}
+
+fn ending(path: &Path) -> Option<String> {
+    path.extension().map(|ending| ending.to_string_lossy().to_lowercase())
+}
+
+/// What a file says.
+fn text(path: &Path) -> Result<String, AdapterError> {
+    let unreadable =
+        |error: &dyn std::fmt::Display| AdapterError::permanent(format!("not readable as text: {error}"));
+    if ending(path)
+        .is_none_or(|ending| TEXT.contains(&&*ending) || files::ending(&format!("a.{ending}"), "").is_none())
+    {
+        return fs::read_to_string(path).map_err(|error| unreadable(&error));
+    }
+    let data = fs::read(path).map_err(|error| unreadable(&error))?;
+    let found = files::read(&path.to_string_lossy(), "", &data).unwrap_or_default();
+    match found.why {
+        Some(why) if found.parts.is_empty() => Err(unreadable(&why)),
+        Some(why) => Ok(format!("{}\n\n({why})", found.parts.join("\n\n"))),
+        None => Ok(found.parts.join("\n\n")),
     }
 }
 

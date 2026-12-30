@@ -41,7 +41,8 @@ passed over; one that you list yourself and that has none is a trouble in `fabul
   to those of the group whose mailboxes are read.
 - **No model reads a mail** unless `lists` is among its `audiences`: `[models.reader] audiences = ["everyone", "lists"]`. The same goes
   for meetings and private channels.
-- **Kept and not shown:** newsletters, what no person wrote, and the notices a calendar sends of its meetings. **Not kept:** what is attached (only its name is), junk, the bin,
+- **What is attached** is searched and shown with its mail, to the same people: see [files](#what-files-say). `files = false` keeps only its name.
+- **Kept and not shown:** newsletters, what no person wrote, and the notices a calendar sends of its meetings. **Not kept:** junk, the bin,
   drafts and mails that wait to be sent. On a mail server that does not say what its folders are for, they are known by their names;
   if yours are called otherwise, name in `folders` those to read.
 - **A mail that is deleted** goes at the next full listing, once a week: `full_every = "1d"` makes it a day.
@@ -81,6 +82,9 @@ with the same app, `pause_ms = 2000` leaves it room.
 A public channel that is archived is read once more like any other, and then stays as it is. A channel that the app was taken out of is held: nobody says any more who may
 read it. What was said keeps the name the channel had then. A message that is deleted within a week (`look_back_days`) goes at the next
 read, an older one at the next full listing.
+
+`files = true` reads what is put into a channel, too: see [files](#what-files-say). It takes the right `files:read`. A file that lies elsewhere,
+such as in a shared drive, is told by its name only.
 
 A member of a private channel is known by their mail address in Slack, or by `keys = ["slack:U0123"]` in your `fabula.toml`.
 
@@ -168,9 +172,10 @@ queries name.
 
 ## Files
 
-`folder` reads `.md`, `.txt`, `.vtt` and `.json` files, and looks for new ones at the pace of `every`.
+`folder` reads `.md`, `.txt`, `.vtt` and `.json` files, and the text of PDF, Word, Excel, PowerPoint, HTML and CSV ones. It looks for new ones at
+the pace of `every`; `extensions` names those you want.
 
-A file may begin with a header between two lines of `---`. All of it is optional:
+A `.md`, `.txt` or `.vtt` file may begin with a header between two lines of `---`. All of it is optional:
 
 | Word | Meaning |
 |---|---|
@@ -182,6 +187,19 @@ A file may begin with a header between two lines of `---`. All of it is optional
 
 In a call, a mail or a chat each line is `Name: words`, and a first name is enough. A `.vtt` file gives the speakers itself. A `.json` file is
 [a document](adapter-protocol.md#the-document) as an adapter gives it.
+
+## What files say
+
+Mail, Slack and folders give the text of PDF, Word, Excel, PowerPoint, HTML, CSV and plain files, old `.doc`, `.xls` and `.ppt` ones too.
+
+- **No picture is read.** A scan has no text, and Fabula says so in its place, as it does of a file with a password or one that is damaged.
+- **The text is kept, not the file.** Of one with more than 400,000 characters the first part is kept; one larger than 25 MB is not read, and with
+  `imap` only the first 4 MB of a mail are fetched.
+- **Nobody's word.** What a file says is found and shown. No model reads it with the mail, and it is never a quote for a claim: whoever sent
+  it need not have written it.
+- **Each file is read by a program of its own,** which has none of your keys and is stopped after a minute or at 1 GB of memory. So a file made
+  to do harm, or only damaged, takes nothing else down.
+- **Mails that are held already** get the text of their files when all are fetched again: `fabula collect mail --full`.
 
 ## Anything else
 

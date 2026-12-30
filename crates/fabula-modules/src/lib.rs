@@ -10,6 +10,7 @@ mod ask;
 pub mod backup;
 mod command;
 mod conflicts;
+pub mod files;
 mod labels;
 mod lookup;
 mod meetings;

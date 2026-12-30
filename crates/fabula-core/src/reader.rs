@@ -450,7 +450,7 @@ pub fn kernel_views() -> Vec<View> {
         ),
         View::new(
             "lines",
-            "An item's text, stretch by stretch. `role` is `body`, `quoted` (copied from elsewhere) or `system`.",
+            "An item's text, stretch by stretch. `role` is `body`, `quoted` (copied from elsewhere), `file` (what a file says that came with it) or `system`.",
             "select s.item_id, s.ord, p.name as speaker, coalesce(p.side, 'unknown') as side, s.role, s.at,
                     cast(substr(cast(d.text as blob), s.start + 1, s.stop - s.start) as text) as text
              from main.segment s join main.item i on i.id = s.item_id join main.document d on d.item_id = s.item_id

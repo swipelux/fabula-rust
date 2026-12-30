@@ -29,6 +29,7 @@ const fn role(role: SegmentRole) -> &'static str {
         SegmentRole::Body => "body",
         SegmentRole::Quoted => "quoted",
         SegmentRole::System => "system",
+        SegmentRole::File => "file",
     }
 }
 
@@ -178,7 +179,7 @@ pub struct Stretch {
     pub speaker: Option<String>,
     /// `us`, `them`, `bot` or `unknown`.
     pub side: String,
-    /// `body`, `quoted` or `system`.
+    /// `body`, `quoted`, `system` or `file`.
     pub role: String,
 }
 

@@ -97,10 +97,10 @@ fn schema(ids: &[&str]) -> Value {
 }
 
 /// The text as the model sees it, in parts no longer than `most` where its seams allow. Copied and automatic lines are marked:
-/// they help to understand, and nothing in them counts.
+/// they help to understand, and nothing in them counts. What came along as a file is left out: it can be a hundred pages.
 pub fn parts(text: &Text, most: usize) -> Vec<String> {
     let mut parts = vec![String::new()];
-    for one in &text.stretches {
+    for one in text.stretches.iter().filter(|one| one.role != "file") {
         let line = line(one, &text.text[one.start..one.stop]);
         let full = parts.last().is_some_and(|part| !part.is_empty() && part.len() + line.len() > most);
         if full {
