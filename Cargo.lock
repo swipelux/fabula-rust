@@ -946,6 +946,7 @@ dependencies = [
  "imap-proto",
  "jiff",
  "mail-parser",
+ "percent-encoding",
  "postgres",
  "rrule",
  "rust-stemmers",

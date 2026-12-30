@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::shape::date;
+use super::talk::place_of;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -248,27 +249,6 @@ fn speaker(line: &str) -> (Option<&str>, &str) {
             (Some(name.trim()), words.trim())
         }
         _ => (None, line),
-    }
-}
-
-/// The party of this name: one listed in the header, by whole or first name, else a new one with no key.
-fn place_of(name: &str, parties: &mut Vec<Party>) -> usize {
-    let first = |full: &str| full.split_whitespace().next().unwrap_or_default().to_lowercase();
-    let whole = parties
-        .iter()
-        .position(|party| party.name.as_deref().is_some_and(|held| held.eq_ignore_ascii_case(name)));
-    let by_first: Vec<usize> = (0..parties.len())
-        .filter(|place| {
-            parties[*place].name.as_deref().is_some_and(|held| first(held) == name.to_lowercase())
-        })
-        .collect();
-    match (whole, by_first.as_slice()) {
-        (Some(place), _) => place,
-        (None, [place]) => *place,
-        _ => {
-            parties.push(Party { name: Some(name.to_owned()), ..Party::default() });
-            parties.len() - 1
-        }
     }
 }
 

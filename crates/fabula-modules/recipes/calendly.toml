@@ -1,0 +1,74 @@
+# Calendly: what was booked, by whom, and what they answered in the form. The key is a personal access token (Integrations, API and
+# webhooks) of an owner or an admin of the organisation.
+#
+# From a day on: vars = { since = "2026-01-01" }
+base = "https://api.calendly.com"
+headers = { authorization = "Bearer {token}" }
+# Calendly takes about 50 requests a minute, and each booking is one.
+pause_ms = 1300
+vars = { since = "2000-01-01" }
+
+[first.me]
+path = "/users/me"
+
+[[streams]]
+name = "bookings"
+path = "/scheduled_events"
+query = { organization = "{me.resource.current_organization}", count = "100", min_start_time = "{since}T00:00:00Z" }
+items = "collection"
+id = "{uri}"
+paging = { kind = "cursor", next = "pagination.next_page_token", param = "page_token" }
+# A booking changes until it took place, and for some days more: someone marks who did not come.
+changes = { param = "min_start_time", field = "start_time", back = "14d", ahead = true }
+# With the first two anyone can call a meeting off or move it. The third comes and goes with nothing said.
+leave_out = ["invitees.*.cancel_url", "invitees.*.reschedule_url", "calendar_event"]
+
+[[streams.more]]
+path = "{uri}/invitees"
+query = { count = "100" }
+items = "collection"
+paging = { kind = "cursor", next = "pagination.next_page_token", param = "page_token" }
+into = "invitees"
+
+[streams.document]
+kind = "event"
+channel = "booking"
+title = ["{name}: {invitees.0.name}", "{name}"]
+at = "start_time"
+
+[streams.document.fields]
+status = "status"
+ends_at = "end_time"
+booked_at = "created_at"
+link = "location.join_url"
+called_off_by = "cancellation.canceler_type"
+called_off_because = "cancellation.reason"
+moved = "invitees.0.rescheduled"
+did_not_come = "invitees.0.no_show.created_at"
+utm_source = "invitees.0.tracking.utm_source"
+utm_medium = "invitees.0.tracking.utm_medium"
+utm_campaign = "invitees.0.tracking.utm_campaign"
+utm_content = "invitees.0.tracking.utm_content"
+utm_term = "invitees.0.tracking.utm_term"
+
+[[streams.document.parties]]
+list = "event_memberships"
+name = "user_name"
+email = "user_email"
+role = "host"
+
+[[streams.document.parties]]
+list = "invitees"
+name = "name"
+email = "email"
+role = "invitee"
+
+[[streams.document.parties]]
+list = "event_guests"
+email = "email"
+role = "guest"
+
+[[streams.document.said]]
+list = "invitees.*.questions_and_answers"
+text = "{question}\n{answer}"
+by = "invitee"

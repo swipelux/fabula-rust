@@ -9,9 +9,11 @@ mod google;
 mod http;
 #[cfg(feature = "mail")]
 mod mail;
+mod recipe;
 pub(crate) mod shape;
 mod slack;
 mod sql;
+mod talk;
 mod web;
 
 use fabula_core::registry::AdapterKind;

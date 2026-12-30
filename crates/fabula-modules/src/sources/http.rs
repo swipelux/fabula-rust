@@ -5,14 +5,15 @@ use std::path::PathBuf;
 
 use fabula_core::http::{self, Request};
 use fabula_core::protocol::{
-    Adapter, AdapterError, AdapterInfo, Body, Check, Coverage, Document, Mode, Out, RawItem, ReadRequest,
-    Readers, SecretSpec, Stream,
+    Adapter, AdapterError, AdapterInfo, Body, Check, Coverage, Document, ErrorClass, GoneBy, ItemFailure,
+    Mode, Out, RawItem, ReadRequest, Readers, SecretSpec, Stream,
 };
 use fabula_core::registry::{AdapterKind, SourceSetup};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::shape::{self, FieldShape, Shape};
+use super::recipe::{Changes, More, Paging, Recipe, StreamRecipe};
+use super::shape::{self, FieldShape};
 
 /// More pages than this in one read means the paging goes round in circles.
 const MOST_PAGES: usize = 10_000;
@@ -20,7 +21,10 @@ const MOST_PAGES: usize = 10_000;
 /// Recipes that come with Fabula. Each was run against the real service before it was put here.
 const BUILT_IN: &[(&str, &str)] = &[
     ("attio", include_str!("../../recipes/attio.toml")),
+    ("calendly", include_str!("../../recipes/calendly.toml")),
     ("github-releases", include_str!("../../recipes/github-releases.toml")),
+    ("granola", include_str!("../../recipes/granola.toml")),
+    ("heyreach", include_str!("../../recipes/heyreach.toml")),
     ("stripe", include_str!("../../recipes/stripe.toml")),
     ("twenty", include_str!("../../recipes/twenty.toml")),
 ];
@@ -42,107 +46,6 @@ struct Config {
     /// Or the recipe itself.
     #[serde(flatten)]
     inline: BTreeMap<String, Value>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Recipe {
-    base: String,
-    /// Sent with every request. `{token}` and other secrets of the source are filled in.
-    #[serde(default)]
-    headers: BTreeMap<String, String>,
-    /// The least time between two requests, in milliseconds.
-    #[serde(default)]
-    pause_ms: u64,
-    streams: Vec<StreamRecipe>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StreamRecipe {
-    name: String,
-    path: String,
-    #[serde(default)]
-    query: BTreeMap<String, String>,
-    /// Sent as JSON with POST, for APIs that list so.
-    #[serde(default)]
-    body: Option<Value>,
-    /// The place of the list in an answer. Empty when the answer is the list.
-    #[serde(default)]
-    items: String,
-    /// A template of the item's id.
-    #[serde(default = "id")]
-    id: String,
-    #[serde(default)]
-    paging: Paging,
-    /// How to ask for what changed. Without it everything is read each time.
-    #[serde(default)]
-    changes: Option<Changes>,
-    /// Places of an item that change with nothing said. They are not kept, so they make no revision.
-    #[serde(default)]
-    leave_out: Vec<String>,
-    document: Shape,
-}
-
-fn id() -> String {
-    "{id}".into()
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum Paging {
-    /// One answer holds everything.
-    #[default]
-    None,
-    /// The answer gives a cursor at `next`; it is sent back as `param`.
-    Cursor { next: String, param: String },
-    /// Pages are counted. A page with fewer than `size` items is the last.
-    Page {
-        param: String,
-        #[serde(default = "one")]
-        first: u64,
-        size: usize,
-    },
-    /// Items are counted.
-    Offset { param: String, size: usize },
-    /// The id of the last item is sent back as `param`, while the answer says at `more` that there is more.
-    Last {
-        param: String,
-        #[serde(default = "has_more")]
-        more: String,
-        #[serde(default = "plain_id")]
-        id: String,
-    },
-    /// The answer gives the address of the next page, at `next` or in the `Link` header.
-    Link { next: Option<String> },
-}
-
-const fn one() -> u64 {
-    1
-}
-
-fn has_more() -> String {
-    "has_more".into()
-}
-
-fn plain_id() -> String {
-    "id".into()
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Changes {
-    /// The query parameter that takes a time.
-    param: String,
-    /// What is sent there, when it is more than the time: `updated_at>{since}`.
-    #[serde(default = "since")]
-    value: String,
-    /// The place in an item of the time it changed.
-    field: String,
-}
-
-fn since() -> String {
-    "{since}".into()
 }
 
 pub struct Http;
@@ -201,7 +104,7 @@ impl AdapterKind for Http {
                 }
             }
         }
-        Ok(Box::new(Reader { recipe, http: client, missing }))
+        Ok(Box::new(Reader { recipe, http: client, missing, told: None }))
     }
 
     fn shapes(&self, source: &SourceSetup) -> Result<String, AdapterError> {
@@ -212,7 +115,13 @@ impl AdapterKind for Http {
             None => json!(config.inline),
         };
         let own = |key: &str| source.config.get(key).cloned().unwrap_or_default();
-        Ok(json!([shape::documents(&recipe["streams"]), own("vars"), own("fields"), own("at")]).to_string())
+        let mut vars = own("vars");
+        if let Some(usual) = recipe["vars"].as_object() {
+            let mut all = usual.clone();
+            all.extend(vars.as_object().cloned().unwrap_or_default());
+            vars = all.into();
+        }
+        Ok(json!([shape::documents(&recipe["streams"]), vars, own("fields"), own("at")]).to_string())
     }
 }
 
@@ -234,58 +143,19 @@ fn text(source: &SourceSetup, name: &std::path::Path) -> Result<String, AdapterE
     }
 }
 
-impl Recipe {
-    /// Puts the source's `vars` where the address, a path or a query leaves something open.
-    fn filled(mut self, vars: &BTreeMap<String, String>) -> Result<Self, String> {
-        let given = json!(vars);
-        let fill = |text: &String| {
-            shape::fill(text, &given)
-                .ok_or_else(|| format!("`{text}` leaves something open that `vars` does not give"))
-        };
-        self.base = fill(&self.base)?;
-        for stream in &mut self.streams {
-            stream.path = fill(&stream.path)?;
-            for value in stream.query.values_mut() {
-                *value = fill(value)?;
-            }
-            // What else a link leaves open is the item's.
-            if let Some(url) = &mut stream.document.url {
-                for (name, value) in vars {
-                    *url = url.replace(&format!("{{{name}}}"), value);
-                }
-            }
-        }
-        Ok(self)
-    }
-
-    /// Adds the company's own fields and dates. A field with the name of a recipe's takes its place.
-    fn with(
-        mut self,
-        fields: BTreeMap<String, BTreeMap<String, FieldShape>>,
-        dates: BTreeMap<String, String>,
-    ) -> Result<Self, String> {
-        for (name, fields) in fields {
-            self.shape("fields", &name)?.fields.extend(fields);
-        }
-        for (name, place) in dates {
-            self.shape("at", &name)?.at = Some(place);
-        }
-        Ok(self)
-    }
-
-    fn shape(&mut self, word: &str, name: &str) -> Result<&mut Shape, String> {
-        let known = self.streams.iter().map(|one| &*one.name).collect::<Vec<_>>().join(", ");
-        let found = self.streams.iter_mut().find(|stream| stream.name == name);
-        let found = found.ok_or_else(|| format!("`{word}` names no stream `{name}`; there are {known}"))?;
-        Ok(&mut found.document)
-    }
-}
-
 struct Reader {
     recipe: Recipe,
     http: http::Http,
     /// Reading what is stored needs no secret, so a missing one is told only when it is used.
     missing: Option<String>,
+    /// What the recipe's `first` questions answered, once they were asked.
+    told: Option<Value>,
+}
+
+/// One answer of a list, and all that follow it.
+struct Pages<'a> {
+    items: &'a str,
+    paging: &'a Paging,
 }
 
 impl Reader {
@@ -294,42 +164,171 @@ impl Reader {
         found.ok_or_else(|| AdapterError::config(format!("the recipe has no stream `{name}`")))
     }
 
-    fn get(&self, request: &Request) -> Result<http::Response, AdapterError> {
+    /// None when what is asked for is not there.
+    fn ask(&self, request: &Request) -> Result<Option<http::Response>, AdapterError> {
         if let Some(missing) = &self.missing {
             return Err(AdapterError::config(missing.clone()));
         }
-        let answer = self.http.send(request)?;
-        if answer.is_missing() {
-            return Err(AdapterError::config(format!("the source answered {}; check `path`", answer.status)));
-        }
-        Ok(answer)
+        Ok(Some(self.http.send(request)?).filter(|answer| !answer.is_missing()))
     }
 
-    fn first(&self, stream: &StreamRecipe, since: Option<&str>) -> Request {
-        let mut request = Request::get(format!("{}{}", self.recipe.base.trim_end_matches('/'), stream.path));
+    fn get(&self, request: &Request) -> Result<http::Response, AdapterError> {
+        self.ask(request)?.ok_or_else(|| AdapterError::config("the source has nothing there; check `path`"))
+    }
+
+    fn at(&self, path: &str) -> Request {
+        Request::get(format!("{}{path}", self.recipe.base.trim_end_matches('/')))
+    }
+
+    /// Asks what the recipe wants to know before anything is listed. Once for as long as this adapter lives.
+    fn told(&mut self) -> Result<Value, AdapterError> {
+        if let Some(told) = &self.told {
+            return Ok(told.clone());
+        }
+        let mut told = serde_json::Map::new();
+        for (name, first) in &self.recipe.first {
+            told.insert(name.clone(), self.get(&self.at(&first.path))?.json()?);
+        }
+        let told = Value::Object(told);
+        self.told = Some(told.clone());
+        Ok(told)
+    }
+
+    fn first(&mut self, stream: &StreamRecipe, since: Option<&str>) -> Result<Request, AdapterError> {
+        let told = self.told()?;
+        let fill = |text: &str| {
+            shape::fill(text, &told).ok_or_else(|| {
+                AdapterError::config(format!("the answers to `first` hold nothing for `{text}`"))
+            })
+        };
+        let mut request = self.at(&fill(&stream.path)?);
         request.body.clone_from(&stream.body);
-        request.query = stream.query.iter().map(|(name, value)| (name.clone(), value.clone())).collect();
+        for (name, value) in &stream.query {
+            request = request.query(name, fill(value)?);
+        }
         if let (Some(changes), Some(since)) = (&stream.changes, since) {
-            request = request.query(&changes.param, changes.value.replace("{since}", since));
+            // The recipe's own first day stands: looking back does not go behind it.
+            let own = sent(&request, &changes.param).and_then(|own| shape::date(&own.into()));
+            if own.is_none_or(|own| shape::date(&since.into()).is_none_or(|since| since > own)) {
+                request = with(&request, &changes.param, &changes.value.replace("{since}", since).into());
+            }
         }
-        match &stream.paging {
-            Paging::Page { param, first, .. } => with(&request, param, &(*first).into()),
-            Paging::Offset { param, .. } => with(&request, param, &0.into()),
-            Paging::None | Paging::Cursor { .. } | Paging::Last { .. } | Paging::Link { .. } => request,
+        Ok(opened(request, &stream.paging))
+    }
+
+    /// Every page from this request on.
+    fn pages(
+        &self,
+        first: Request,
+        list: &Pages<'_>,
+        each: &mut dyn FnMut(Vec<Value>) -> Result<(), AdapterError>,
+    ) -> Result<(), AdapterError> {
+        let mut next = Some(first);
+        let mut pages = 0;
+        while let Some(request) = next {
+            pages += 1;
+            if pages > MOST_PAGES {
+                return Err(AdapterError::permanent("the pages do not end; check `paging`"));
+            }
+            let answer = self.get(&request)?;
+            let body = answer.json()?;
+            let items = page(list.items, &body)?;
+            let end = (items.len(), items.last().cloned());
+            each(items)?;
+            next = following(list.paging, &request, &answer, &body, end)?;
         }
+        Ok(())
+    }
+
+    /// The item with all that its stream asks for beside the list. None when the source, asked for it by its id, has it no more.
+    fn whole(&self, stream: &StreamRecipe, mut item: Value) -> Result<Option<Value>, AdapterError> {
+        for more in &stream.more {
+            let request = self.about(more, &item)?;
+            let found = match &more.items {
+                None => match self.ask(&request)? {
+                    Some(answer) => answer.json()?,
+                    None if more.into.is_none() => return Ok(None),
+                    None => {
+                        return Err(AdapterError::permanent("a part of it is not there; check `more.path`"));
+                    }
+                },
+                Some(items) => {
+                    let mut all = Vec::new();
+                    let list = Pages { items, paging: &more.paging };
+                    self.pages(request, &list, &mut |page| {
+                        all.extend(page);
+                        Ok(())
+                    })?;
+                    Value::Array(all)
+                }
+            };
+            match &more.into {
+                Some(place) => shape::put_in(&mut item, place, found),
+                None => item = found,
+            }
+        }
+        Ok(Some(item))
+    }
+
+    /// The question about one item.
+    fn about(&self, more: &More, item: &Value) -> Result<Request, AdapterError> {
+        let fill = |text: &str| {
+            shape::fill(text, item)
+                .ok_or_else(|| AdapterError::permanent(format!("an item has nothing for `{text}`")))
+        };
+        let path = fill(&more.path)?;
+        // An address that the item gives gets the key only where the recipe sends it anyway.
+        let mut request = if path.starts_with("http") { self.at("").at(&path)? } else { self.at(&path) };
+        for (name, value) in &more.query {
+            request = request.query(name, fill(value)?);
+        }
+        Ok(opened(request, &more.paging))
+    }
+
+    fn give(&self, stream: &StreamRecipe, item: Value, out: &mut dyn Out) -> Result<(), AdapterError> {
+        let id = stream.id_of(&item)?;
+        if stream.is_deleted(&item) {
+            return out.gone(&id, GoneBy::Mark);
+        }
+        match self.whole(stream, item) {
+            Ok(None) => out.gone(&id, GoneBy::Lookup),
+            Ok(Some(whole)) if stream.is_deleted(&whole) => out.gone(&id, GoneBy::Mark),
+            Ok(Some(whole)) => out.item(raw(stream, id, whole)),
+            // One that cannot be read holds up no other.
+            Err(error) if error.class == ErrorClass::Permanent => {
+                out.failed(ItemFailure { id: Some(id), error })
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Asks for one of a stream's items as a read would.
+    fn try_one(&self, stream: &StreamRecipe, item: Option<Value>) -> Option<Check> {
+        let item = item.filter(|_| !stream.more.is_empty())?;
+        let what = format!("ask for one of {}", stream.name);
+        Some(match self.whole(stream, item) {
+            Ok(_) => Check::ok(what),
+            Err(error) => Check::failed(what, error.message),
+        })
     }
 }
 
 impl Adapter for Reader {
     fn check(&mut self) -> Result<Vec<Check>, AdapterError> {
         let mut checks = Vec::new();
-        for stream in &self.recipe.streams {
+        for stream in &self.recipe.streams.clone() {
             let what = format!("list {}", stream.name);
-            let tried = self.get(&self.first(stream, None)).and_then(|answer| page(stream, &answer.json()?));
-            checks.push(match tried {
-                Ok(items) => Check::ok(format!("{what}: {} on the first page", items.len())),
-                Err(error) => Check::failed(what, error.message),
-            });
+            let tried = self
+                .first(stream, None)
+                .and_then(|request| self.get(&request))
+                .and_then(|answer| page(&stream.items, &answer.json()?));
+            match tried {
+                Ok(items) => {
+                    checks.push(Check::ok(format!("{what}: {} on the first page", items.len())));
+                    checks.extend(self.try_one(stream, items.into_iter().next()));
+                }
+                Err(error) => checks.push(Check::failed(what, error.message)),
+            }
         }
         Ok(checks)
     }
@@ -348,30 +347,33 @@ impl Adapter for Reader {
 
     fn read(&mut self, ask: &ReadRequest, out: &mut dyn Out) -> Result<Coverage, AdapterError> {
         let stream = self.stream(&ask.stream)?;
-        let since = ask.cursor.as_ref().and_then(Value::as_str);
+        let begun = jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+        let changes = stream.changes.as_ref();
+        let time = |cursor: &Option<Value>| Some(changes?.since(cursor.as_ref().and_then(Value::as_str)?));
+        let since = time(&ask.cursor);
+        // What was given before and lies too far back to have changed is listed, and not asked for again.
+        let held = time(&ask.known).filter(|_| !stream.more.is_empty());
         // The newest change seen. It is saved at the end only: a page may come in any order, and what is on the next one may
         // be older than what is on this one.
-        let mut newest = since.map(ToOwned::to_owned);
-        let mut next = Some(self.first(&stream, since));
-        let mut pages = 0;
-        while let Some(request) = next {
-            pages += 1;
-            if pages > MOST_PAGES {
-                return Err(AdapterError::permanent("the pages do not end; check `paging`"));
-            }
-            let answer = self.get(&request)?;
-            let body = answer.json()?;
-            let items = page(&stream, &body)?;
-            let (count, last) = (items.len(), items.last().cloned());
+        let mut newest = ask.cursor.as_ref().and_then(Value::as_str).map(ToOwned::to_owned);
+        let first = self.first(&stream, since.as_deref())?;
+        self.pages(first, &Pages { items: &stream.items, paging: &stream.paging }, &mut |items| {
             for item in items {
                 // The times are of one form, so text order is time order.
-                newest = newest.max(stream.changes.as_ref().and_then(|c| shape::text_at(&item, &c.field)));
-                out.item(raw(&stream, item)?)?;
+                newest = newest.take().max(changes.and_then(|changes| shape::text_at(&item, &changes.field)));
+                let is_held =
+                    |changes: &Changes| held.as_ref().is_some_and(|held| changes.is_before(&item, held));
+                if changes.is_some_and(is_held) && !stream.is_deleted(&item) {
+                    out.seen(&stream.id_of(&item)?)?;
+                } else {
+                    self.give(&stream, item, out)?;
+                }
             }
-            next = following(&stream, &request, &answer, &body, (count, last))?;
-        }
-        if let (Some(newest), true) = (newest, stream.changes.is_some()) {
-            out.checkpoint(json!(newest))?;
+            Ok(())
+        })?;
+        let ahead = changes.is_some_and(|changes| changes.ahead);
+        if let (Some(cursor), true) = (if ahead { Some(begun) } else { newest }, stream.changes.is_some()) {
+            out.checkpoint(json!(cursor))?;
         }
         Ok(Coverage { everything: ask.mode == Mode::Full })
     }
@@ -383,27 +385,33 @@ impl Adapter for Reader {
     }
 }
 
-fn page(stream: &StreamRecipe, body: &Value) -> Result<Vec<Value>, AdapterError> {
-    let list = shape::at(body, &stream.items).and_then(Value::as_array);
+fn page(items: &str, body: &Value) -> Result<Vec<Value>, AdapterError> {
+    let list = shape::at(body, items).and_then(Value::as_array);
     // An answer of another form than the recipe says must not be taken for an empty list: that would delete everything.
-    list.cloned().ok_or_else(|| {
-        AdapterError::permanent(format!("no list at `items = \"{}\"` in the answer", stream.items))
-    })
+    list.cloned()
+        .ok_or_else(|| AdapterError::permanent(format!("no list at `items = \"{items}\"` in the answer")))
 }
 
-fn raw(stream: &StreamRecipe, mut item: Value) -> Result<RawItem, AdapterError> {
+fn raw(stream: &StreamRecipe, id: String, mut item: Value) -> RawItem {
     // Before anything is left out: the time of the change may be what flickers.
-    let changed_at =
-        stream.changes.as_ref().and_then(|changes| shape::date(shape::at(&item, &changes.field)?));
+    let changes = stream.changes.as_ref().filter(|changes| !changes.ahead);
+    let changed_at = changes.and_then(|changes| shape::date(shape::at(&item, &changes.field)?));
     for place in &stream.leave_out {
         shape::take_out(&mut item, place);
     }
-    let id = shape::fill(&stream.id, &item)
-        .ok_or_else(|| AdapterError::permanent(format!("an item has nothing at `id = \"{}\"`", stream.id)))?;
-    Ok(RawItem { id, body: Body::Json(item), changed_at, readers: Readers::AsConfigured })
+    RawItem { id, body: Body::Json(item), changed_at, readers: Readers::AsConfigured }
 }
 
-/// The same request with a parameter of the paging set: in the body where there is one, else in the address.
+/// The first request of a list whose pages or items are counted says where it begins.
+fn opened(request: Request, paging: &Paging) -> Request {
+    match paging {
+        Paging::Page { param, first, .. } => with(&request, param, &(*first).into()),
+        Paging::Offset { param, .. } => with(&request, param, &0.into()),
+        Paging::None | Paging::Cursor { .. } | Paging::Last { .. } | Paging::Link { .. } => request,
+    }
+}
+
+/// The same request with a parameter set: in the body where there is one, else in the address.
 fn with(request: &Request, param: &str, value: &Value) -> Request {
     let mut next = request.clone();
     if let Some(body) = next.body.as_mut().and_then(Value::as_object_mut) {
@@ -416,20 +424,26 @@ fn with(request: &Request, param: &str, value: &Value) -> Request {
     next
 }
 
+/// What a request gives as a parameter.
+fn sent(request: &Request, param: &str) -> Option<String> {
+    match &request.body {
+        Some(body) => shape::text_at(body, param),
+        None => request.query.iter().find(|(name, _)| name == param).map(|(_, value)| value.clone()),
+    }
+}
+
 fn following(
-    stream: &StreamRecipe,
+    paging: &Paging,
     request: &Request,
     answer: &http::Response,
     body: &Value,
     (count, last): (usize, Option<Value>),
 ) -> Result<Option<Request>, AdapterError> {
     let with = |param: &str, value: Value| with(request, param, &value);
-    let sent = |param: &str| match &request.body {
-        Some(body) => shape::text_at(body, param),
-        None => request.query.iter().find(|(name, _)| name == param).map(|(_, value)| value.clone()),
-    };
+    let sent = |param: &str| sent(request, param);
     let counted = |param: &str| sent(param).and_then(|value| value.parse::<u64>().ok()).unwrap_or_default();
-    Ok(match &stream.paging {
+    let says = |place: &str| shape::at(body, place) == Some(&Value::Bool(true));
+    Ok(match paging {
         Paging::None => None,
         Paging::Page { param, size, .. } => {
             (count >= *size).then(|| with(param, (counted(param) + 1).into()))
@@ -437,7 +451,8 @@ fn following(
         Paging::Offset { param, size } => {
             (count >= *size).then(|| with(param, (counted(param) + count as u64).into()))
         }
-        Paging::Cursor { next, param } => match shape::text_at(body, next) {
+        Paging::Cursor { more: Some(more), .. } if !says(more) => None,
+        Paging::Cursor { next, param, .. } => match shape::text_at(body, next) {
             Some(cursor) if sent(param).as_ref() == Some(&cursor) => {
                 return Err(AdapterError::permanent("the source gave the same cursor twice; check `paging`"));
             }
@@ -446,8 +461,7 @@ fn following(
         },
         Paging::Last { param, more, id } => {
             let id = last.and_then(|last| shape::text_at(&last, id));
-            let more = shape::at(body, more) == Some(&Value::Bool(true));
-            id.filter(|id| more && sent(param).as_ref() != Some(id)).map(|id| with(param, id.into()))
+            id.filter(|id| says(more) && sent(param).as_ref() != Some(id)).map(|id| with(param, id.into()))
         }
         Paging::Link { next } => {
             let address = match next {

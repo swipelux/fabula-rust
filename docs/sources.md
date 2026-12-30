@@ -123,6 +123,44 @@ fields = { opportunities = { region = "region" } }                              
 
 **Attio:** `recipe = "attio"` reads companies, people and deals, all of them each time, so `every = "6h"` is enough.
 
+## Calls, bookings and outreach
+
+Three built-in recipes. Each takes `vars = { since = "2026-01-01" }` for the first day to read.
+
+```toml
+[sources.calls]
+adapter = "http"
+every = "1h"
+audience = "everyone"
+config = { recipe = "granola" }
+secrets = { token = "env:GRANOLA_KEY" }
+
+[sources.bookings]
+adapter = "http"
+every = "1h"
+audience = "everyone"
+config = { recipe = "calendly" }
+secrets = { token = "env:CALENDLY_TOKEN" }
+
+[sources.outreach]
+adapter = "http"
+every = "1h"
+audience = "everyone"
+config = { recipe = "heyreach" }
+secrets = { token = "env:HEYREACH_KEY" }
+```
+
+- **Granola** gives the notes that the key may read, each with its transcript. It tells the microphone of whoever recorded from everyone
+  else: with one other on the call that is who spoke, with more it is "Someone else on the call". A note with no transcript is kept and not
+  shown. What someone wrote for themselves during a call is not kept.
+- **Calendly** gives each booking with everyone invited, the answers in the form and the `utm` words of the link. A booking is read again
+  until 14 days after it took place, so that one who did not come is known. Its first read takes a second and a half for each booking.
+- **HeyReach** gives the LinkedIn inboxes of everyone who sends with it, whole: also what no campaign wrote. Tell them, or give the source an
+  audience of its own. A colleague whose account there has a private mail address needs `keys = ["linkedin:in/ann-lee"]` in your
+  `fabula.toml`, or their words count as those of someone from outside.
+- **Outreach that nobody answered** is searched like all else, and no model reads it: `reading = { answered_only = ["linkedin"] }` names the
+  channels where that is so. Add your own, or say `[]`.
+
 ## Databases
 
 `sql` runs queries you write on Postgres or SQLite, read-only. See [recipes](recipes.md). Give it a user that may read only what the
@@ -157,6 +195,6 @@ A [recipe](recipes.md) for an API that lists JSON, or [a program of your own](ad
 | `gmail`, `google_calendar` | Google Workspace, with a service account |
 | `ics` | Made-up calendars only |
 | `github`, `web`, `sql` (Postgres) | The live services |
-| `http` with `attio`, `stripe`, `github-releases` | The live services |
+| `http` with `attio`, `calendly`, `github-releases`, `granola`, `heyreach`, `stripe` | The live services |
 | `http` with `twenty` | Twenty 2 on a server of its own. Not yet: its cloud |
 | `slack` | Public channels of a live workspace. Private ones: a stand-in only |

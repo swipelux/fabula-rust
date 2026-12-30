@@ -3,6 +3,15 @@
 What a new version changes for whoever runs it. The format of versions is [semantic](https://semver.org); before 1.0 the config may
 change with a minor version, and it says so here. The database always upgrades itself.
 
+## Unreleased
+
+- **Granola, Calendly and HeyReach** can be read: calls with their transcripts, bookings with the answers in the form, conversations on
+  LinkedIn. Three built-in recipes, no code.
+- **A recipe can ask for more about each item** (`more`), ask something once before it lists (`first`), and tell who said what (`said`). So
+  most tools that record calls or hold messages need only a recipe. See [docs/recipes.md](docs/recipes.md).
+- **Outreach that nobody answered costs no model:** in the channels of `reading.answered_only`, `linkedin` unless you say otherwise, a
+  conversation is read once someone from outside has written in it.
+
 ## 0.2.0
 
 - **Ask from elsewhere:** `fabula --at https://brain.acme.example search invoices` asks a Fabula on another computer, or in another account, with

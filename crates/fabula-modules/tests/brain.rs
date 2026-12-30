@@ -1200,3 +1200,23 @@ fn taking_back_ones_word_leaves_the_word_it_was_about() {
     bench.run("ben", "retract", json!({ "id": his, "why": "x" })).unwrap();
     assert_eq!(bench.rows("ann", "select id from claims"), [json!({ "id": hers })]);
 }
+
+#[test]
+fn outreach_that_nobody_answered_is_shown_and_costs_no_model() {
+    let write = |bench: &Bench, name: &str, answer: &str| {
+        let talk = json!({ "kind": "conversation", "channel": "linkedin", "title": name, "at": "2026-01-04T00:00:00Z",
+                           "parties": [{ "name": "Ben Low", "keys": [{ "kind": "email", "value": "ben@acme.test" }] },
+                                       { "name": "Vic Reed", "keys": [{ "kind": "email", "value": "vic@fund.test" }] }],
+                           "segments": [{ "speaker": 0, "text": "We make lenses." }, { "speaker": 1, "text": answer }] });
+        fs::write(bench.folder.path().join(format!("calls/{name}.json")), talk.to_string()).unwrap();
+    };
+    let bench = Bench::new(READ);
+    write(&bench, "silent", "");
+    write(&bench, "open", "We need two.");
+    bench.take();
+    assert_eq!((bench.rows("ben", "select id from items").len(), bench.asked()), (2, 1));
+    // An answer makes it a conversation.
+    write(&bench, "silent", "Tell me more.");
+    bench.take();
+    assert_eq!(bench.asked(), 2);
+}
