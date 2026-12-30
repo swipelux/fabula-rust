@@ -5,6 +5,8 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **Ask from elsewhere:** `fabula --at https://brain.acme.example search invoices` asks a Fabula on another computer, or in another account, with
+  a key. `FABULA_AT` and `FABULA_KEY_FILE` say the same.
 - **Views in a pack:** a question that is asked often gets a name (`[[views]]`), and answers each reader with what they may see.
 - **Modules of your own:** `fabula-cli` is a library too, so a company builds a `fabula` with its own modules in its own repository. See
   [docs/modules.md](docs/modules.md).

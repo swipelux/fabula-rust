@@ -93,14 +93,7 @@ pub fn adapters(modules: &[Box<dyn Module>], kind: Option<&str>) -> Result<()> {
 
 pub fn tools(brain: &Brain) -> Result<()> {
     for tool in &brain.registry.tools {
-        println!("{:<9} {}{}", tool.name, tool.about, if tool.writes { " (writes)" } else { "" });
-        println!(
-            "          {}",
-            tool.arguments["properties"]
-                .as_object()
-                .map(|p| p.keys().map(|k| format!("--{k}")).collect::<Vec<_>>().join(" "))
-                .unwrap_or_default()
-        );
+        crate::ask::show(&tool.name.into(), &tool.about.clone().into(), &tool.arguments, tool.writes);
     }
     Ok(())
 }

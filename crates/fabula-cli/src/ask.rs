@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow, bail};
-use fabula_core::{Brain, Tool, Who};
+use fabula_core::{Brain, Who};
 use serde_json::{Map, Value};
 
 /// Who asks on the command line: `--as`, else the only person there is.
@@ -24,20 +24,34 @@ pub fn ask(brain: &Brain, words: &[String]) -> Result<()> {
     let tool = brain
         .tool(name)
         .ok_or_else(|| anyhow!("no command and no tool `{name}`; the tools are {}", known()))?;
-    let (named, arguments) = arguments(tool, words)?;
+    let (named, arguments) = arguments(name, &tool.arguments, words)?;
     let from_environment = std::env::var("FABULA_AS").ok();
     let who = who(brain, named.as_deref().or(from_environment.as_deref()))?;
     let answer = brain.call(&who, name, arguments)?;
-    for note in &answer.notes {
+    print(answer.notes.iter().map(String::as_str), &answer.result)
+}
+
+/// The notes come first: they say what the answer leaves out.
+pub fn print<'a>(notes: impl Iterator<Item = &'a str>, result: &Value) -> Result<()> {
+    for note in notes {
         println!("note: {note}");
     }
-    println!("{}", serde_json::to_string_pretty(&answer.result)?);
+    println!("{}", serde_json::to_string_pretty(result)?);
     Ok(())
 }
 
+/// Tells of a tool and what it takes.
+pub fn show(name: &Value, about: &Value, arguments: &Value, writes: bool) {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    println!("{:<9} {}{}", text(name), text(about), if writes { " (writes)" } else { "" });
+    let flags =
+        arguments["properties"].as_object().map(|p| p.keys().map(|k| format!("--{k}")).collect::<Vec<_>>());
+    println!("          {}", flags.unwrap_or_default().join(" "));
+}
+
 /// Words with no flag are the tool's first required argument. Gives whom to ask as, too.
-fn arguments(tool: &Tool, words: &[String]) -> Result<(Option<String>, Value)> {
-    let properties = tool.arguments["properties"].as_object().cloned().unwrap_or_default();
+pub fn arguments(tool: &str, schema: &Value, words: &[String]) -> Result<(Option<String>, Value)> {
+    let properties = schema["properties"].as_object().cloned().unwrap_or_default();
     let mut arguments = Map::new();
     let mut who = None;
     let mut plain = Vec::new();
@@ -54,8 +68,11 @@ fn arguments(tool: &Tool, words: &[String]) -> Result<(Option<String>, Value)> {
             continue;
         }
         let Some(property) = properties.get(flag) else {
+            if ["at", "key-file", "config"].contains(&flag) {
+                bail!("--{flag} goes before the tool: fabula --{flag} … {tool}");
+            }
             let known = properties.keys().map(|name| format!("--{name}")).collect::<Vec<_>>().join(", ");
-            bail!("{} takes {known}, not --{flag}", tool.name);
+            bail!("{tool} takes {known}, not --{flag}");
         };
         let is_switch = property["type"] == "boolean" && joined.is_none();
         let value =
@@ -64,9 +81,8 @@ fn arguments(tool: &Tool, words: &[String]) -> Result<(Option<String>, Value)> {
         set(&mut arguments, flag, property, &value)?;
     }
     if !plain.is_empty() {
-        let first =
-            tool.arguments["required"][0].as_str().or_else(|| properties.keys().next().map(String::as_str));
-        let first = first.ok_or_else(|| anyhow!("{} takes no words", tool.name))?;
+        let first = schema["required"][0].as_str().or_else(|| properties.keys().next().map(String::as_str));
+        let first = first.ok_or_else(|| anyhow!("{tool} takes no words"))?;
         set(&mut arguments, first, &properties[first], &plain.join(" "))?;
     }
     Ok((who, Value::Object(arguments)))

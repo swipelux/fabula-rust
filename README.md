@@ -99,6 +99,13 @@ claude mcp add --transport http fabula http://127.0.0.1:7117/mcp --header "Autho
 
 Any other MCP client takes the same address and header. One that starts programs itself needs no server: `fabula mcp --as helper`.
 
+An agent with a shell can use the program itself, also from another computer or account, where it needs neither the config nor the database:
+
+```sh
+export FABULA_AT=https://brain.acme.example      # or --at; the key goes into ~/.config/fabula/key, or --key-file says where it is
+fabula search invoices --limit 5
+```
+
 Agents get `about`, `find`, `companies`, `search`, `open` and `query` (one SELECT over what they may read), and whatever else you turn on.
 
 ## Connect your sources
