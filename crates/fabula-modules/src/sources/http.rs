@@ -36,6 +36,9 @@ struct Config {
     /// Fields of the company's own, by stream, beside those the recipe names.
     #[serde(default)]
     fields: BTreeMap<String, BTreeMap<String, FieldShape>>,
+    /// Another place for the date of a stream's documents: a deal's day it came to its stage, where the company keeps one.
+    #[serde(default)]
+    at: BTreeMap<String, String>,
     /// Or the recipe itself.
     #[serde(flatten)]
     inline: BTreeMap<String, Value>,
@@ -161,7 +164,8 @@ impl AdapterKind for Http {
                                 BUILT_IN.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")) },
                     "vars": { "type": "object", "description": "What the recipe leaves open, such as `{repo}` in a path" },
                     "fields": { "type": "object", "description": "Fields of your own, by stream, beside those of the recipe: \
-                                { deals = { region = \"custom.region\" } }" }
+                                { deals = { region = \"custom.region\" } }" },
+                    "at": { "type": "object", "description": "Another place for a stream's date: { deals = \"custom.in_stage_since\" }" }
                 }
             }),
             secrets: vec![SecretSpec {
@@ -180,8 +184,10 @@ impl AdapterKind for Http {
             Some(name) => toml::from_str(&text(&source, name)?).map_err(|e| wrong(e.to_string()))?,
             None => serde_json::from_value(json!(config.inline)).map_err(|e| wrong(e.to_string()))?,
         };
-        let recipe =
-            recipe.filled(&config.vars).and_then(|recipe| recipe.with(config.fields)).map_err(wrong)?;
+        let recipe = recipe
+            .filled(&config.vars)
+            .and_then(|recipe| recipe.with(config.fields, config.at))
+            .map_err(wrong)?;
         let pause = std::time::Duration::from_millis(recipe.pause_ms);
         let secrets = json!(source.secrets);
         let mut client = source.http.with_pause(pause);
@@ -206,7 +212,7 @@ impl AdapterKind for Http {
             None => json!(config.inline),
         };
         let own = |key: &str| source.config.get(key).cloned().unwrap_or_default();
-        Ok(json!([shape::documents(&recipe["streams"]), own("vars"), own("fields")]).to_string())
+        Ok(json!([shape::documents(&recipe["streams"]), own("vars"), own("fields"), own("at")]).to_string())
     }
 }
 
@@ -252,16 +258,26 @@ impl Recipe {
         Ok(self)
     }
 
-    /// Adds the company's own fields. One with the name of a recipe's takes its place.
-    fn with(mut self, own: BTreeMap<String, BTreeMap<String, FieldShape>>) -> Result<Self, String> {
-        for (name, fields) in own {
-            let known = self.streams.iter().map(|one| &*one.name).collect::<Vec<_>>().join(", ");
-            let stream = self.streams.iter_mut().find(|stream| stream.name == name);
-            let stream =
-                stream.ok_or_else(|| format!("`fields` names no stream `{name}`; there are {known}"))?;
-            stream.document.fields.extend(fields);
+    /// Adds the company's own fields and dates. A field with the name of a recipe's takes its place.
+    fn with(
+        mut self,
+        fields: BTreeMap<String, BTreeMap<String, FieldShape>>,
+        dates: BTreeMap<String, String>,
+    ) -> Result<Self, String> {
+        for (name, fields) in fields {
+            self.shape("fields", &name)?.fields.extend(fields);
+        }
+        for (name, place) in dates {
+            self.shape("at", &name)?.at = Some(place);
         }
         Ok(self)
+    }
+
+    fn shape(&mut self, word: &str, name: &str) -> Result<&mut Shape, String> {
+        let known = self.streams.iter().map(|one| &*one.name).collect::<Vec<_>>().join(", ");
+        let found = self.streams.iter_mut().find(|stream| stream.name == name);
+        let found = found.ok_or_else(|| format!("`{word}` names no stream `{name}`; there are {known}"))?;
+        Ok(&mut found.document)
     }
 }
 

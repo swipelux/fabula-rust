@@ -357,7 +357,7 @@ impl Crm {
     fn adapter(&self) -> Box<dyn Adapter> {
         let vars = json!({ "api": self.api.url, "app": "https://crm.acme.test" });
         let fields = json!({ "opportunities": { "region": "region" } });
-        let config = json!({ "recipe": "ours.toml", "vars": vars, "fields": fields });
+        let config = json!({ "recipe": "ours.toml", "vars": vars, "fields": fields, "at": { "opportunities": "dueAt" } });
         make("http", config, &[("token", "x")], self.folder.path())
     }
 
@@ -408,6 +408,7 @@ fn a_deal_a_note_and_a_task_of_twenty_say_whom_they_are_about() {
     let deal = crm.first("opportunities");
     assert_eq!((deal.title.as_deref(), &deal.fields["value"]), (Some("Fund (PROPOSAL)"), &json!(12_500.0)));
     assert_eq!(deal.fields["region"], "North", "a field of the company's own");
+    assert_eq!(deal.at.unwrap().to_string(), "2026-01-09T00:00:00Z", "and a date");
     assert_eq!(deal.parties[2].keys, [Key::new("twenty_member", "workspaceMembers-1")]);
     for note in ["notes", "tasks"].map(|stream| crm.first(stream)) {
         assert_eq!(note.segments[0].text, "They want it in *euros*.");

@@ -45,6 +45,10 @@ struct Rule {
 
 impl Rule {
     fn fits(&self, value: &Value) -> bool {
+        // A field that takes several: customer and partner at once.
+        if let Value::Array(several) = value {
+            return several.iter().any(|one| self.fits(one));
+        }
         let same = |one: &Value| match (one.as_str(), value.as_str()) {
             // A CRM shows `Investor` and stores `investor`.
             (Some(one), Some(value)) => one.trim().to_lowercase() == value.trim().to_lowercase(),

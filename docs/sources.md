@@ -117,6 +117,8 @@ fields = { opportunities = { region = "region" } }                              
 
 - **What the key's role may see, everyone in `audience` sees.** Fabula does not know who may see which record in Twenty.
 - **A deleted record** goes at the next full listing, once a week: `full_every = "1d"` makes it a day.
+- **A stage's date** is the day the deal was made, as Twenty keeps no other. If you have a field for the day it came to its stage, name it:
+  `at = { opportunities = "inStageSince" }`.
 - **Whoever owns a deal or a task** is told as `owner`. Mails and meetings that Twenty syncs are not read: read the mailboxes themselves.
 
 **Attio:** `recipe = "attio"` reads companies, people and deals, all of them each time, so `every = "6h"` is enough.

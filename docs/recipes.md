@@ -48,7 +48,8 @@ domain = "company.domain"
 
 **Built-in recipes** need no file: `config = { recipe = "attio" }`. There are `attio`, `twenty`, `stripe` and
 `github-releases`. Each was run against the real service, and a new one is taken only when it was. To add fields you made yourself, name
-them by stream: `config = { recipe = "twenty", fields = { opportunities = { region = "region" } } }`. To change more, copy
+them by stream: `config = { recipe = "twenty", fields = { opportunities = { region = "region" } } }`. `at = { opportunities = "inStageSince" }` takes the
+date of a stream's records from another place. To change more, copy
 [its file](../crates/fabula-modules/recipes) beside your config: your own comes first.
 
 - **A place** is a dotted path: `company.domain`, `emails.0`. For the addresses, domains and keys of one party `*` takes every one of a
