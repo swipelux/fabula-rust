@@ -26,6 +26,23 @@ said_by = "them"                   # whose words count: them, us; leave out for 
 channels = ["call", "mail"]        # leave out for every conversation
 ```
 
+An answer of more than one word or sentence has parts:
+
+```toml
+[[questions]]
+id = "price"
+ask = "What does the other party pay today?"
+many = true
+
+[questions.parts]
+amount = { needed = true, quoted = true }              # no answer without it, and it must stand in the quote just so
+per = { values = ["month", "year", "once"] }           # the only words there are for it
+what = { about = "What it is for, in a few words." }
+```
+
+Its claim holds them together: `select value ->> 'amount', value ->> 'per' from claims where topic = 'price'`. One part that cannot be so, a word
+that is none of its `values` or an amount that nobody said, and the whole answer is refused. A part that was not said is left out.
+
 An answer counts only with a quote that stands in the text. When you change a question, what was read is read again; with
 `reading = { on_change = "keep" }` it waits until you run `fabula rerun read`.
 
