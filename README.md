@@ -184,6 +184,7 @@ copies the database first: [running it](docs/running.md).
 - [Security](SECURITY.md): what must never happen, and how to report it
 - [Packs](docs/packs.md): your own questions, stages and measures
 - [Writing an adapter](docs/adapter-protocol.md) in any language, and [recipes](docs/recipes.md) with no code
+- [Modules of your own](docs/modules.md): tools, tables and jobs that only your company needs, in a repository of yours
 - [Measuring it](docs/measuring.md): questions with known answers, for search and for a model that reads
 - [Contributing](CONTRIBUTING.md), [how we treat each other](CODE_OF_CONDUCT.md), [changes](CHANGELOG.md)
 

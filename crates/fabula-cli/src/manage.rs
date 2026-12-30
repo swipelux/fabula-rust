@@ -5,7 +5,7 @@ use clap::Subcommand;
 use fabula_core::model::{Ask, Message};
 use fabula_core::protocol::Check;
 use fabula_core::status::Status;
-use fabula_core::{Brain, Config, Who, identity, keys, make_key, module_states, revoke_keys};
+use fabula_core::{Brain, Config, Module, Who, identity, keys, make_key, module_states, revoke_keys};
 use fabula_testkit::conformance;
 
 #[derive(Subcommand)]
@@ -45,8 +45,8 @@ pub fn init(path: &Path, name: &str, email: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn modules(config: &Config) -> Result<()> {
-    for state in module_states(config, &fabula_modules::all())? {
+pub fn modules(config: &Config, modules: &[Box<dyn Module>]) -> Result<()> {
+    for state in module_states(config, modules)? {
         let needs = if state.needs.is_empty() {
             String::new()
         } else {
@@ -58,8 +58,8 @@ pub fn modules(config: &Config) -> Result<()> {
     Ok(())
 }
 
-pub fn adapters(kind: Option<&str>) -> Result<()> {
-    let kinds = fabula_modules::sources::kinds();
+pub fn adapters(modules: &[Box<dyn Module>], kind: Option<&str>) -> Result<()> {
+    let kinds: Vec<_> = modules.iter().flat_map(|module| module.adapters()).collect();
     let Some(kind) = kind else {
         for one in kinds {
             let info = one.info();

@@ -30,7 +30,12 @@ pub struct Manifest {
 pub trait Module: Send + Sync {
     fn manifest(&self) -> Manifest;
 
-    /// Puts what the module gives into the registry. Called once, only when the module is on.
+    /// The adapters the module gives. They are told of before there is a config, by `fabula adapters`.
+    fn adapters(&self) -> Vec<Box<dyn AdapterKind>> {
+        Vec::new()
+    }
+
+    /// Puts what else the module gives into the registry. Called once, only when the module is on.
     fn install(&self, setup: &Setup<'_>, registry: &mut Registry) -> Result<()>;
 }
 

@@ -29,10 +29,11 @@ impl Module for Sources {
         }
     }
 
-    fn install(&self, _: &Setup<'_>, registry: &mut Registry) -> Result<()> {
-        for kind in kinds() {
-            registry.adapters.insert(kind.info().kind, kind.into());
-        }
+    fn adapters(&self) -> Vec<Box<dyn AdapterKind>> {
+        kinds()
+    }
+
+    fn install(&self, _: &Setup<'_>, _: &mut Registry) -> Result<()> {
         Ok(())
     }
 }
