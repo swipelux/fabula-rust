@@ -1,6 +1,6 @@
 # Packs
 
-A pack is a folder of text files that says what your company wants to know. It holds no code. Built in are `base` (for anyone) and
+A pack is a folder of text files that says what your company wants to know. It holds no code but SQL. Built in are `base` (for anyone) and
 `sales` (adds to `base`). Yours goes beside `fabula.toml`:
 
 ```
@@ -79,6 +79,25 @@ places = ["crm.country", "billing.country"]                   # source.field; cl
 
 When two places differ, the tool `conflicts` gives the question, both values and where each stands. A person settles it with
 `correct`. It is asked again only when something new is said.
+
+## Views, for `query`
+
+A question that people and agents ask often gets a name, and is then asked like any other view:
+
+```toml
+[[views]]
+id = "quiet_customers"
+about = "Customers nobody has talked with for a month, the one that went quiet last first."
+query = """
+select e.id, e.name, e.last_at from entities e join labels l on l.entity_id = e.id
+where l.label = 'customer' and e.last_at < datetime('now', '-30 days') order by e.last_at desc
+"""
+needs = "labels"                                               # left out while there is no such view
+```
+
+One SELECT (SQLite) over the views that `fabula about` lists, your own among them. It reads no table, so nobody gets more from it than they may
+see: the same view gives two people two answers. `about` is what an agent goes by, so say what a row is. What is wrong with a view is told when
+Fabula starts.
 
 ## Measures, for `snapshot`
 

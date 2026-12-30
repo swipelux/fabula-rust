@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::collect::{Collector, Run};
 use crate::model::Models;
 use crate::parse::Parse;
-use crate::reader::kernel_views;
+use crate::reader::{self, kernel_views};
 use crate::registry::{Answer, Asking, Job, Module, Registry, Service, Setup, Tool};
 use crate::steps::{Engine, Lane};
 use crate::workshop::Workshop;
@@ -74,6 +74,8 @@ impl Brain {
         for (owner, changes) in &registry.tables {
             store.migrate(owner, changes)?;
         }
+        reader::settle(&mut registry.views);
+        reader::check(&store, &registry.views)?;
         let workshop = Workshop::new(config.clone(), registry.adapters.clone());
         let parse = Arc::new(Parse::new(config.clone(), workshop.clone(), BTreeMap::new(), BTreeMap::new()));
         let mut brain = Self { config, store, registry, models, workshop, parse, settled: Mutex::default() };
