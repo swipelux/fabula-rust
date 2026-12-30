@@ -3,7 +3,7 @@
 What a new version changes for whoever runs it. The format of versions is [semantic](https://semver.org); before 1.0 the config may
 change with a minor version, and it says so here. The database always upgrades itself.
 
-## Unreleased
+## 0.2.0
 
 - **Ask from elsewhere:** `fabula --at https://brain.acme.example search invoices` asks a Fabula on another computer, or in another account, with
   a key. `FABULA_AT` and `FABULA_KEY_FILE` say the same.
