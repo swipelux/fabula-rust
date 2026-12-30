@@ -10,6 +10,7 @@ change with a minor version, and it says so here. The database always upgrades i
   (`changes.value`), amounts in millionths (`micros`) and a name that stands in two places (` + `).
 - **A changed recipe reaches what is stored.** Before, only items that came in later were told by it. So at the first start with this version
   all that came by a recipe or a query is told anew once, which takes some minutes for a hundred thousand records.
+- **Fixed:** the library that turns the HTML of mails into text let control characters for a terminal through (RUSTSEC-2026-0736).
 - **Fixed:** a server that sent the same record with its keys in another order made a new revision of it.
 
 ## 0.1.1
