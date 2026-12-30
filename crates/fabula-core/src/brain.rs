@@ -60,6 +60,9 @@ impl Brain {
         for group in [providers, rest] {
             for module in group {
                 let id = module.manifest().id;
+                for kind in module.adapters() {
+                    registry.adapters.insert(kind.info().kind, kind.into());
+                }
                 let settings = config.modules.get(id).map(config::ModuleSetting::table).unwrap_or_default();
                 module.install(
                     &Setup { config: &config, store: &store, models: &models, settings, id },
@@ -500,6 +503,10 @@ pub fn module_states(config: &Config, modules: &[Box<dyn Module>]) -> Result<Vec
             ModuleState { id: manifest.id, about: manifest.about, needs: manifest.needs, on }
         })
         .collect();
+    let mut seen = BTreeSet::new();
+    if let Some(twice) = states.iter().find(|state| !seen.insert(state.id)) {
+        return Err(Error::broken(format!("two modules are called `{}`", twice.id)));
+    }
     if let Some(name) = config.modules.keys().find(|name| states.iter().all(|state| state.id != **name)) {
         let known: Vec<&str> = states.iter().map(|state| state.id).collect();
         return Err(Error::config(

@@ -199,13 +199,14 @@ that, do not collect.
 ```rust
 trait Module {
     fn manifest(&self) -> Manifest;                                      // id, what it does, what it needs
-    fn install(&self, config: &Table, registry: &mut Registry) -> Result<()>;
+    fn adapters(&self) -> Vec<Box<dyn AdapterKind>>;                     // the sources it can read, if any
+    fn install(&self, setup: &Setup, registry: &mut Registry) -> Result<()>;
 }
 ```
 
 `install` puts things in the registry: adapters, steps, jobs, services (what runs all the time), tools, tables, reader views,
 facets (more to say of a company), checks. That is the whole
-extension surface, and the built-in features use nothing else.
+extension surface, and the built-in features use nothing else. [A company's own modules](modules.md) are built in the same way.
 
 ```toml
 [modules]
