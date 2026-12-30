@@ -64,6 +64,8 @@ ends = true                                                    # off the ladder,
 when = [{ source = "crm", field = "stage", is = ["lost"] }]
 ```
 
+A field that holds several values, such as customer and partner, shows a stage when one of them is named. The same goes for labels.
+
 A pack with stages replaces the ladder of the packs before it as a whole.
 
 ## Facts that should agree, for `conflicts`

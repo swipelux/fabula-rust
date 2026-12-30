@@ -106,7 +106,7 @@ fn sign(sign: &Sign) -> Result<String> {
             )
         }
         Sign::Record(RecordSign { source, field, is }) => format!(
-            "{by_item} and i.source = {} and d.fields ->> {} in ({})",
+            "{by_item} and i.source = {} and exists (select 1 from json_each(d.fields, {}) held where held.value in ({}))",
             text(source)?,
             text(&format!("$.\"{}\"", field.replace('"', "")))?,
             list(is, false)?

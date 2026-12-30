@@ -764,6 +764,14 @@ fn keep(tx: &Transaction<'_>, this: &Place<'_>, stream: &str, item: &RawItem) ->
         )?
         .query_row([&id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
         .optional()?;
+    let held = match held {
+        Some((rev, before, readers, gone))
+            if before != hash && differs_in_order_only(tx, &before, &item.body)? =>
+        {
+            Some((rev, hash.clone(), readers, gone))
+        }
+        held => held,
+    };
     // Two things that bear one id are two: who had the one says nothing of who may read the other.
     let same = held.as_ref().filter(|held| held.1 == hash);
     let readers = with_other_copies(&item.readers, same.map(|held| held.2.as_str()))?;
@@ -795,6 +803,15 @@ fn keep(tx: &Transaction<'_>, this: &Place<'_>, stream: &str, item: &RawItem) ->
     steps::wake(tx, this.clock, steps::PARSE, &id, rev)?;
     audience::decide_all(tx, this.config, this.clock, &audience::notes_about(tx, &id)?)?;
     Ok(kept)
+}
+
+/// Up to 0.1.1 JSON was stored with its keys as the server sent them. The same in another order is no change.
+fn differs_in_order_only(tx: &Transaction<'_>, held: &str, body: &Body) -> Result<bool> {
+    let Body::Json(now) = body else { return Ok(false) };
+    let packed: Vec<u8> =
+        tx.prepare_cached("select zstd from raw where hash = ?1")?.query_row([held], |row| row.get(0))?;
+    let held = serde_json::from_slice::<Value>(&zstd::decode_all(&packed[..])?);
+    Ok(held.is_ok_and(|held| held == *now))
 }
 
 /// Who may read an item, as it is stored. One that lies in several places is for everyone who has it. `held`: whom it is for so far,

@@ -45,6 +45,8 @@ pub enum FieldShape {
     Date { date: String },
     /// The place of an amount in the smallest unit of its currency, and of the currency's code. 1250 of eur becomes 12.5.
     Money { cents: String, currency: String },
+    /// The place of an amount in millionths, as some APIs give it, whatever its currency. 12500000 becomes 12.5.
+    Micros { micros: String },
 }
 
 impl FieldShape {
@@ -55,6 +57,12 @@ impl FieldShape {
             Self::Money { cents, currency } => {
                 let amount = at(record, cents)?.as_f64()?;
                 Some((amount / units(&text_at(record, currency)?)).into())
+            }
+            Self::Micros { micros } => {
+                let held = at(record, micros)?;
+                // A large one may be given as text, as JSON's numbers are not exact there.
+                let amount = held.as_f64().or_else(|| held.as_str()?.parse().ok())?;
+                Some((amount / 1_000_000.0).into())
             }
         }
     }
@@ -95,6 +103,12 @@ pub struct PartyShape {
 
 const fn record() -> DocumentKind {
     DocumentKind::Record
+}
+
+/// The descriptions of the documents in a list of streams, each with its stream's name: what shapes them, and nothing of how they are
+/// fetched.
+pub fn documents(streams: &Value) -> Vec<(&Value, &Value)> {
+    streams.as_array().into_iter().flatten().map(|one| (&one["name"], &one["document"])).collect()
 }
 
 /// What stands at a place. Null and missing are the same.
@@ -138,8 +152,13 @@ pub fn take_out(value: &mut Value, place: &str) {
     }
 }
 
-/// What stands at a place, as text. None when it is empty.
+/// What stands at a place, as text. None when it is empty. Several places joined with ` + ` are one text, and an empty one of them is
+/// left out: `name.first + name.last`.
 pub fn text_at(value: &Value, place: &str) -> Option<String> {
+    if place.contains(" + ") {
+        let parts: Vec<String> = place.split(" + ").filter_map(|one| text_at(value, one.trim())).collect();
+        return (!parts.is_empty()).then(|| parts.join(" "));
+    }
     let text = match at(value, place)? {
         Value::String(text) => text.trim().to_owned(),
         Value::Array(list) => list.iter().filter_map(|one| text_at(one, "")).collect::<Vec<_>>().join(", "),
@@ -303,6 +322,21 @@ mod tests {
             !fields(json!({ "due": 1_767_225_600, "total": 1250 })).contains_key("total"),
             "of what money?"
         );
+    }
+
+    #[test]
+    fn an_amount_in_millionths_and_a_name_in_two_places_are_told_as_people_know_them() {
+        let shape: Shape = toml::from_str(
+            "channel = 'crm'\ntitle = '{name.first + name.last}'\nfields = { value = { micros = 'value' } }",
+        )
+        .unwrap();
+        let told = |record: Value| shape.document(&record).unwrap();
+        let both = told(json!({ "name": { "first": "Vic", "last": "Reed" }, "value": 12_500_000 }));
+        assert_eq!((both.title.as_deref(), &both.fields["value"]), (Some("Vic Reed"), &json!(12.5)));
+        let one = told(json!({ "name": { "first": "", "last": "Reed" }, "value": "250000000" }));
+        assert_eq!((one.title.as_deref(), &one.fields["value"]), (Some("Reed"), &json!(250.0)));
+        let none = told(json!({ "name": { "first": "" }, "value": 0 }));
+        assert_eq!((none.title, &none.fields["value"]), (None, &json!(0.0)));
     }
 
     #[test]

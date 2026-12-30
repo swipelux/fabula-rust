@@ -97,6 +97,32 @@ requests is enough.
 A private repository beside public ones needs a rule: `when = { source = "code", stream = "acme/secret" }` fits all of it,
 `stream = "acme/secret issues"` and `"acme/secret files"` one part. `fabula status` tells of a rule that names a stream there is not.
 
+## A CRM
+
+**Twenty**, in the cloud or on a server of your own: companies, people, deals, notes and tasks, each tied to the company it is about. In
+Settings, APIs & Webhooks, make a key with a role that may only read.
+
+```toml
+[sources.crm]
+adapter = "http"
+every = "1h"
+audience = "everyone"
+secrets = { token = "env:TWENTY_KEY" }
+
+[sources.crm.config]
+recipe = "twenty"
+vars = { api = "https://api.twenty.com/rest", app = "https://acme.twenty.com" }   # your own server: https://crm.acme.example/rest
+fields = { opportunities = { region = "region" } }                               # fields you made, by their name in Twenty's API
+```
+
+- **What the key's role may see, everyone in `audience` sees.** Fabula does not know who may see which record in Twenty.
+- **A deleted record** goes at the next full listing, once a week: `full_every = "1d"` makes it a day.
+- **A stage's date** is the day the deal was made, as Twenty keeps no other. If you have a field for the day it came to its stage, name it:
+  `at = { opportunities = "inStageSince" }`.
+- **Whoever owns a deal or a task** is told as `owner`. Mails and meetings that Twenty syncs are not read: read the mailboxes themselves.
+
+**Attio:** `recipe = "attio"` reads companies, people and deals, all of them each time, so `every = "6h"` is enough.
+
 ## Databases
 
 `sql` runs queries you write on Postgres or SQLite, read-only. See [recipes](recipes.md). Give it a user that may read only what the
@@ -132,4 +158,5 @@ A [recipe](recipes.md) for an API that lists JSON, or [a program of your own](ad
 | `ics` | Made-up calendars only |
 | `github`, `web`, `sql` (Postgres) | The live services |
 | `http` with `attio`, `stripe`, `github-releases` | The live services |
+| `http` with `twenty` | Twenty 2 on a server of its own. Not yet: its cloud |
 | `slack` | Public channels of a live workspace. Private ones: a stand-in only |

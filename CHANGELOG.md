@@ -3,6 +3,18 @@
 What a new version changes for whoever runs it. The format of versions is [semantic](https://semver.org); before 1.0 the config may
 change with a minor version, and it says so here. The database always upgrades itself.
 
+## Unreleased
+
+- **Twenty** can be read: companies, people, deals, notes and tasks, by the built-in recipe `twenty`, in the cloud or on your own server.
+- **A recipe takes fields of your own** beside it (`fields`), an address of your own in `base` (`vars`), a filter for what changed
+  (`changes.value`), another date (`at`), amounts in millionths (`micros`) and a name that stands in two places (` + `).
+- **A changed recipe reaches what is stored.** Before, only items that came in later were told by it. So at the first start with this version
+  all that came by a recipe or a query is told anew once, which takes some minutes for a hundred thousand records.
+- **Fixed:** the library that turns the HTML of mails into text let control characters for a terminal through (RUSTSEC-2026-0736).
+- **Fixed:** a field that holds several values gave no label and showed no stage. So a rule that keeps what an investor says for the owners did
+  not reach a company that is both customer and investor.
+- **Fixed:** a server that sent the same record with its keys in another order made a new revision of it.
+
 ## 0.1.1
 
 Three ways are closed by which something could get out:
