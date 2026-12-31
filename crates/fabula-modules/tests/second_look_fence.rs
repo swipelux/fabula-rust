@@ -56,6 +56,7 @@ stages = true
 conflicts = true
 snapshot = { audiences = ['owners'] }
 labels = { list = { client = ['domain:fund.test'] } }
+glossary = { gaps = 'owners' }
 ";
 
 fn world(hidden: bool) -> Bench {
@@ -119,6 +120,7 @@ fn world(hidden: bool) -> Bench {
             json!({ "entity": fund, "topic": "mood", "value": "sad", "why": "x", "audience": "owners" }),
         )
         .unwrap();
+    bench.run("ann", "terms", json!({ "words": "merger" })).unwrap();
     bench.brain.work(&Stop::default()).unwrap();
     for name in ["pages", "snapshot"] {
         let job = bench.brain.registry.jobs.iter().find(|job| job.name() == name).unwrap().clone();

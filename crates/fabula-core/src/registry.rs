@@ -149,6 +149,11 @@ pub struct Asking<'a> {
 }
 
 impl Asking<'_> {
+    /// Says that something was asked for by a word that nothing here has: a `term`, a `view` or a `column`.
+    pub fn missed(&self, kind: &str, word: &str) -> Result<()> {
+        self.brain.registry.misses.iter().try_for_each(|note| note(self, kind, word))
+    }
+
     /// Refuses what an audience may not read: for something that names these ids and that all of it will see.
     pub fn all_may_open(&self, audience: &str, ids: &[String]) -> Result<()> {
         if ids.is_empty() {
@@ -243,6 +248,9 @@ pub struct Ours {
     pub entity: Option<String>,
 }
 
+/// Is told what was asked for in vain: of which kind, and the word.
+pub type Miss = Arc<dyn Fn(&Asking<'_>, &str, &str) -> Result<()> + Send + Sync>;
+
 /// What a module says in a brief of these days. Nothing when there is nothing to say.
 pub type Section = Arc<dyn Fn(&Asking<'_>, &Span) -> Result<Option<Value>> + Send + Sync>;
 
@@ -283,6 +291,7 @@ pub struct Registry {
     pub facets: BTreeMap<&'static str, Facet>,
     /// What each module says in a brief, by the section's name.
     pub sections: BTreeMap<&'static str, Section>,
+    pub misses: Vec<Miss>,
     pub checkups: Vec<Arc<dyn Checkup>>,
     /// What each module finds that a person must look at.
     pub lookouts: Vec<Lookout>,
@@ -356,6 +365,10 @@ impl Registry {
         say: impl Fn(&Asking<'_>, &Span) -> Result<Option<Value>> + Send + Sync + 'static,
     ) {
         self.sections.insert(name, Arc::new(say));
+    }
+
+    pub fn on_miss(&mut self, note: impl Fn(&Asking<'_>, &str, &str) -> Result<()> + Send + Sync + 'static) {
+        self.misses.push(Arc::new(note));
     }
 
     pub fn lookout(&mut self, look: impl Fn(&Connection) -> Result<Vec<Trouble>> + Send + Sync + 'static) {

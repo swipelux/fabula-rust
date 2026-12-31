@@ -1,6 +1,7 @@
 //! The tools every reader starts with: what there is, a name to its entity, an id to its thing, and one SELECT.
 
 mod companies;
+mod hint;
 
 use fabula_core::reader::describe;
 use fabula_core::registry::{Answer, Asking, Tool};
@@ -457,7 +458,8 @@ fn query(asking: &Asking<'_>, ask: Query) -> Result<Answer> {
     let limit = ask.limit.clamp(1, 500);
     // Their own words: never on the reader that our tools use.
     let reader = asking.reader.fenced(&asking.brain.store, &asking.brain.registry.views)?;
-    let found = reader.query(ask.sql.trim().trim_end_matches(';'), &[], limit)?;
+    let found = reader.query(ask.sql.trim().trim_end_matches(';'), &[], limit);
+    let found = found.or_else(|error| Err(hint::helped(asking, &ask.sql, error)?))?;
     let rows: Value = found.rows.into_iter().map(Value::Object).collect();
     let size = rows.to_string().len();
     if size > MOST {

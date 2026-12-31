@@ -5,6 +5,9 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **What words mean here** (`glossary`, on by default): a pack can explain the company's own words (`[[terms]]`), and the tool `terms` finds a word among
+  them, the topics, the stages, the measures and the views, with the query that gives it. A query that names a view or a column there is not
+  is told which there are. `glossary = { gaps = "owners" }` counts what was asked for in vain, in the view `gaps`.
 - **A channel's company:** a record of your CRM can name the channel of its company (`rooms`), and what is said there is then of that company, also
   when only your own people wrote. Whoever from outside writes there is the better proof, and such a tie only holds back. `fabula join
   room:chat/C0123 domain:lake.example` says it without a CRM.
