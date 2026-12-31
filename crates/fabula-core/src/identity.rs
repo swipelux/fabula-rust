@@ -6,7 +6,7 @@ use fabula_protocol::{Key, Organisation};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::config::Gone;
-use crate::{Clock, Config, Error, Result, audience, id, store};
+use crate::{Clock, Config, Error, Result, audience, id, names, store};
 
 /// Mail providers anyone can have an address at. Such a domain says nothing about a company.
 const SHARED: &[&str] = &[
@@ -164,6 +164,7 @@ pub fn tidy(key: &Key) -> Key {
         "email" => value.to_lowercase(),
         // The same as of a mail address, so that a company is one however it is written. Empty when it is no domain.
         "domain" => registered(value).unwrap_or_default(),
+        names::NAME => names::tidy(value),
         _ => value.to_owned(),
     };
     Key { kind: key.kind.clone(), value }
@@ -291,22 +292,26 @@ pub fn join(
     }
     set_link(tx, clock, a, b, "joined", link)?;
     settle(tx, a)?;
+    if by_person {
+        names::settle_these(tx, config, clock, [a, b])?;
+    }
     audience::decide_for_entity(tx, config, clock, a)?;
     Ok(true)
 }
 
-/// Pairs that may be one, that have not the same labels, and why nobody knows.
+/// Pairs that may be one, that have not the same labels, and why nobody knows. Without those that only have a name in common: there may be
+/// hundreds, and nobody has to say anything of them.
 pub fn unsure_pairs(connection: &Connection, most: usize) -> Result<Vec<(String, String, &'static str)>> {
     const LABELS: &str = "(select group_concat(label) from (select distinct l.label from entity e
          join entity same on same.canonical_id = e.canonical_id join entity_label l on l.entity_id = same.id
          where e.id = ? order by 1))";
     let sql = format!(
-        "select k.a, k.b, k.rule = ?2 from entity_link k where k.state = 'proposed' and {} is not {} limit ?1",
+        "select k.a, k.b, k.rule = ?2 from entity_link k where k.state = 'proposed' and k.rule <> ?3 and {} is not {} limit ?1",
         LABELS.replace('?', "k.a"),
         LABELS.replace('?', "k.b")
     );
     let mut statement = connection.prepare(&sql)?;
-    let pairs = statement.query_map(params![most, BY_ADDRESS], |row| {
+    let pairs = statement.query_map(params![most, BY_ADDRESS, names::CALLED], |row| {
         let by_address: bool = row.get(2)?;
         let against = "an item shows it, against what a person said of others";
         Ok((row.get(0)?, row.get(1)?, if by_address { BY_ADDRESS } else { against }))
@@ -329,6 +334,7 @@ pub fn part(tx: &Transaction<'_>, config: &Config, clock: &Clock, a: &str, b: &s
     // Both are worked out before anything is decided for either, or the first would still be taken for the other.
     settle(tx, a)?;
     settle(tx, b)?;
+    names::settle_these(tx, config, clock, [a, b])?;
     audience::decide_for_entity(tx, config, clock, a)?;
     audience::decide_for_entity(tx, config, clock, b)
 }
@@ -345,7 +351,7 @@ fn way_between(connection: &Connection, a: &str, b: &str) -> Result<Vec<String>>
             }
             return Ok(way);
         }
-        for near in joined_to(connection, &next)? {
+        for near in joined_to(connection, &next, "")? {
             if near != a && !from.contains_key(&near) {
                 from.insert(near.clone(), next.clone());
                 open.push_back(near);
@@ -355,7 +361,7 @@ fn way_between(connection: &Connection, a: &str, b: &str) -> Result<Vec<String>>
     Ok(Vec::new())
 }
 
-fn set_link(
+pub(crate) fn set_link(
     tx: &Transaction<'_>,
     clock: &Clock,
     a: &str,
@@ -375,27 +381,41 @@ fn set_link(
     Ok(())
 }
 
-/// The records that a link joins to this one.
-fn joined_to(connection: &Connection, entity: &str) -> Result<Vec<String>> {
+/// The records that a link joins to this one, but for the links of one rule.
+fn joined_to(connection: &Connection, entity: &str, but: &str) -> Result<Vec<String>> {
     let mut statement = connection.prepare_cached(
-        "select b from entity_link where a = ?1 and state = 'joined'
-         union select a from entity_link where b = ?1 and state = 'joined'",
+        "select b from entity_link where a = ?1 and state = 'joined' and rule <> ?2
+         union select a from entity_link where b = ?1 and state = 'joined' and rule <> ?2",
     )?;
-    let near = statement.query_map([entity], |row| row.get(0))?;
+    let near = statement.query_map([entity, but], |row| row.get(0))?;
     Ok(near.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Every record joined to this one, itself too.
 fn cluster(connection: &Connection, entity: &str) -> Result<BTreeSet<String>> {
+    cluster_without(connection, entity, "")
+}
+
+/// The same, as it were without the links of one rule.
+pub(crate) fn cluster_without(connection: &Connection, entity: &str, rule: &str) -> Result<BTreeSet<String>> {
     let mut found = BTreeSet::from([entity.to_owned()]);
     let mut open = VecDeque::from([entity.to_owned()]);
     while let Some(next) = open.pop_front() {
-        open.extend(joined_to(connection, &next)?.into_iter().filter(|one| found.insert(one.clone())));
+        let near = joined_to(connection, &next, rule)?;
+        open.extend(near.into_iter().filter(|one| found.insert(one.clone())));
     }
     Ok(found)
 }
 
-fn told_apart(connection: &Connection, cluster: &BTreeSet<String>) -> Result<bool> {
+/// Takes back a link that nobody but Fabula made. Afterwards work out which record stands for each, and decide for both.
+pub(crate) fn unlink(tx: &Transaction<'_>, a: &str, b: &str) -> Result<()> {
+    let (a, b) = if a < b { (a, b) } else { (b, a) };
+    tx.execute("delete from entity_link where a = ?1 and b = ?2 and by = 'fabula'", [a, b])?;
+    Ok(())
+}
+
+/// Whether a person said of any two of these that they are not one.
+pub(crate) fn told_apart(connection: &Connection, cluster: &BTreeSet<String>) -> Result<bool> {
     let list = serde_json::to_string(cluster)?;
     Ok(connection.query_row(
         "select exists (select 1 from entity_link where state = 'apart'
@@ -406,7 +426,7 @@ fn told_apart(connection: &Connection, cluster: &BTreeSet<String>) -> Result<boo
 }
 
 /// Works out again which record stands for a cluster: the one made first.
-fn settle(tx: &Transaction<'_>, entity: &str) -> Result<()> {
+pub(crate) fn settle(tx: &Transaction<'_>, entity: &str) -> Result<()> {
     tx.execute(
         "with cluster as (select value as id from json_each(?1))
          update entity set canonical_id =
@@ -469,6 +489,10 @@ struct StoredParty {
 /// Ties an item's parties to people and organisations, and says whose side each is on.
 pub(crate) fn tie(tx: &Transaction<'_>, config: &Config, clock: &Clock, item: &str) -> Result<()> {
     tx.execute("delete from entity_seen where item_id = ?1", [item])?;
+    let is_record: bool = tx
+        .prepare_cached("select exists (select 1 from document where item_id = ?1 and kind = 'record')")?
+        .query_row([item], |row| row.get(0))?;
+    let mut called = BTreeSet::new();
     for party in parties(tx, item)? {
         let us = is_us(config, &party.keys);
         // A handle alone does not say where someone works: a colleague may not be listed with it.
@@ -484,13 +508,21 @@ pub(crate) fn tie(tx: &Transaction<'_>, config: &Config, clock: &Clock, item: &s
             person = find_or_make(tx, config, clock, "person", &party.keys, item)?;
             see(tx, item, person.as_deref(), party.name.as_deref(), &party.keys)?;
             organisation = organisation_of(tx, config, clock, item, &party, us)?;
+            called.extend(called_by(&party, organisation.as_deref()).filter(|_| is_record));
         }
         tx.execute(
             "update party set side = ?3, person_id = ?4, organisation_id = ?5 where item_id = ?1 and ord = ?2",
             params![item, party.ord, side, person, organisation],
         )?;
     }
-    Ok(())
+    names::told(tx, config, clock, item, &called)
+}
+
+/// What a record calls the company of a party that it gives by more than the name.
+fn called_by(party: &StoredParty, organisation: Option<&str>) -> Option<(String, String)> {
+    let stated = party.organisation.as_ref().filter(|stated| !stated.keys.is_empty())?;
+    let name = names::tidy(stated.name.as_deref()?);
+    (!name.is_empty()).then_some((name, organisation?.to_owned()))
 }
 
 fn organisation_of(
@@ -509,9 +541,14 @@ fn organisation_of(
     let emails = party.keys.iter().filter(|key| key.kind == "email");
     let domains = emails.filter_map(|key| company_domain(config, &key.value)).map(Key::domain);
     if stated.keys.is_empty() {
-        let keys: Vec<Key> = domains.collect();
+        let mut keys: Vec<Key> = domains.collect();
+        let by_name = names::key(config, stated.name.as_deref()).filter(|_| keys.is_empty());
+        keys.extend(by_name.clone());
         let found = find_or_make(tx, config, clock, "organisation", &keys, item)?;
         see(tx, item, found.as_deref(), stated.name.as_deref(), &keys)?;
+        if let Some(name) = by_name {
+            names::settle(tx, config, clock, &name.value)?;
+        }
         return Ok(found);
     }
     // The item says which company it is. That someone of it has an address elsewhere, as an adviser has, does not make the two one.
@@ -618,7 +655,7 @@ fn see(
          on conflict do nothing",
     )?;
     insert.execute((item, entity, name.unwrap_or_default().trim(), "", ""))?;
-    for key in keys.iter().map(tidy).filter(|key| !key.value.is_empty()) {
+    for key in keys.iter().map(tidy).filter(|key| !key.value.is_empty() && key.kind != names::NAME) {
         // On the key's own record, which may be told apart from this one later.
         let own = holder(tx, &key)?;
         insert.execute((item, own.as_deref().unwrap_or(entity), "", key.kind, key.value))?;

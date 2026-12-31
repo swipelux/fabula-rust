@@ -57,10 +57,12 @@ impl Rule {
         self.is.iter().any(same)
     }
 
-    /// Whether the label, which decides who may read, cannot do so: no record has the field, or some have it and name no company.
+    /// Whether the label, which decides who may read, cannot do so: no record has the field, or some have it and give no company, or only
+    /// its name, by which no mail finds it.
     fn reaches_nobody(&self, db: &Connection) -> Result<Option<Trouble>> {
         let sql = "select d.fields, exists (select 1 from entity_seen s join entity e on e.id = s.entity_id
-                       where s.item_id = i.id and e.kind = 'organisation')
+                       where s.item_id = i.id and e.kind = 'organisation'
+                           and not exists (select 1 from entity_key k where k.entity_id = e.id and k.kind = 'name'))
              from item i join document d on d.item_id = i.id where i.source = ?1 and i.gone_at is null";
         let mut statement = db.prepare(sql)?;
         let mut rows = statement.query([&self.source])?;

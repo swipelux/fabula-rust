@@ -60,6 +60,9 @@ pub struct Company {
     /// Domains many companies share, besides the well-known mail providers: they never identify a company.
     #[serde(default)]
     pub shared_domains: Vec<String>,
+    /// Words that people of your trade write where a company's name belongs and that name none, besides `Freelance` and the like.
+    #[serde(default)]
+    pub no_company: Vec<String>,
     /// The languages people write in, for word search. ISO 639-1.
     #[serde(default = "default_languages")]
     pub languages: Vec<String>,

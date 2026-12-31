@@ -19,7 +19,8 @@ use crate::registry::{Answer, Asking, Job, Module, Registry, Service, Setup, Too
 use crate::steps::{Engine, Lane};
 use crate::workshop::Workshop;
 use crate::{
-    Clock, Config, Error, Reader, Result, Stop, Store, Who, audience, clock, collect, config, id, store,
+    Clock, Config, Error, Reader, Result, Stop, Store, Who, audience, clock, collect, config, id, names,
+    store,
 };
 
 /// How long to wait before a service that ended is started again: at first, and at most.
@@ -90,6 +91,7 @@ impl Brain {
         // The steps first: who may read rests on whether each item has its labels.
         brain.engine().sync()?;
         brain.store.write(|tx| audience::sync(tx, &brain.config, &brain.store.clock))?;
+        brain.store.write(|tx| names::settle_all(tx, &brain.config, &brain.store.clock))?;
         collect::hold_removed(&brain.store, &brain.config)?;
         // A program is asked when it is started to read.
         for name in brain.config.sources.keys().filter(|name| !brain.workshop.is_program(name)) {
