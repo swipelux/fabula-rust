@@ -37,6 +37,12 @@ pub struct Pack {
     /// What words mean here, for the tool `terms`.
     #[serde(default)]
     pub terms: Vec<Term>,
+    /// What else to say in a brief of some days.
+    #[serde(default)]
+    pub in_brief: Vec<Shown>,
+    /// What else to say wherever a company is shown.
+    #[serde(default)]
+    pub of_company: Vec<Shown>,
 }
 
 /// Something every conversation is asked.
@@ -226,6 +232,21 @@ pub struct OwnView {
     pub needs: Option<String>,
 }
 
+/// The answer to a query, shown under a name of its own.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shown {
+    pub id: String,
+    /// One SELECT over the readers' views. In a brief `?1` is the moment it begins with and `?2` now; of a company `?1` is its id.
+    pub query: String,
+    /// It gives one row, which is shown as it is and not as a list.
+    #[serde(default)]
+    pub one: bool,
+    /// Left out while there is no such view, as when its module is off.
+    #[serde(default)]
+    pub needs: Option<String>,
+}
+
 /// A word of the company's own, and where what it means can be read.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -295,6 +316,14 @@ impl Pack {
             self.terms.retain(|held| held.id != term.id);
             self.terms.push(term);
         }
+        for shown in pack.in_brief {
+            self.in_brief.retain(|held| held.id != shown.id);
+            self.in_brief.push(shown);
+        }
+        for shown in pack.of_company {
+            self.of_company.retain(|held| held.id != shown.id);
+            self.of_company.push(shown);
+        }
         open.pop();
         done.push(name.to_owned());
         Ok(())
@@ -333,6 +362,8 @@ impl Pack {
             pack.measures.extend(part.measures);
             pack.views.extend(part.views);
             pack.terms.extend(part.terms);
+            pack.in_brief.extend(part.in_brief);
+            pack.of_company.extend(part.of_company);
         }
         Ok(pack)
     }
@@ -351,7 +382,8 @@ fn parse(name: &str, text: &str) -> Result<Pack> {
         .iter()
         .map(|one| &one.id)
         .chain(pack.views.iter().map(|one| &one.id))
-        .chain(pack.terms.iter().map(|one| &one.id));
+        .chain(pack.terms.iter().map(|one| &one.id))
+        .chain(pack.in_brief.iter().chain(&pack.of_company).map(|one| &one.id));
     let parts = pack.questions.iter().flat_map(|one| one.parts.keys());
     if let Some(id) = questions.chain(others).chain(measures).chain(parts).find(|id| odd(id)) {
         let what = format!("the id `{id}` must be small letters, digits and _");

@@ -18,6 +18,7 @@ change with a minor version, and it says so here. The database always upgrades i
 - **A channel's company:** a record of your CRM can name the channel of its company (`rooms`), and what is said there is then of that company, also
   when only your own people wrote. Whoever from outside writes there is the better proof, and such a tie only holds back. `fabula join
   room:chat/C0123 domain:lake.example` says it without a CRM.
+- A pack can add to a brief (`[[in_brief]]`) and to what is shown of a company (`[[of_company]]`), each with one query.
 - **What to know now** (`brief`, on by default): the tool `brief` puts together who waits, what is due, which calls come, what moved, what became of
   promises and what was decided in these days, for all of us, for one of ours (`who`), or shortly for `each`. For one it begins with their next
   call within a day and what to know of that company before it. Each module says its part, and one of your own can too (`registry.section`).

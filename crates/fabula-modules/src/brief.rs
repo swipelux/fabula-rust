@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::lookup::facets;
 use crate::meetings::both_come;
+use crate::pack::{Pack, Shown};
 
 /// Of a list, for all of us or for one; and for each of us, where all are asked for.
 const MOST: usize = 10;
@@ -31,8 +32,28 @@ impl Module for Briefs {
         }
     }
 
-    fn install(&self, _: &Setup<'_>, registry: &mut Registry) -> Result<()> {
+    fn install(&self, setup: &Setup<'_>, registry: &mut Registry) -> Result<()> {
         registry.section("talks", talks);
+        let pack = Pack::load(&setup.config.root, &setup.config.packs)?;
+        for shown in pack.in_brief {
+            // Whose a row of it is, the pack cannot say, so it is only told of all of us.
+            registry.section(shown.id.clone(), move |asking, span| {
+                if span.of.is_some() {
+                    Ok(None)
+                } else {
+                    ours(asking, &shown, &[&span.since, &span.now], span.most)
+                }
+            });
+        }
+        for shown in pack.of_company {
+            registry.facet(shown.id.clone(), move |asking, entity| {
+                let company = "select 1 from entities where id = ?1 and kind = 'organisation'";
+                if rows(asking, company, &[&entity], 1)?.is_empty() {
+                    return Ok(None);
+                }
+                ours(asking, &shown, &[&entity], MOST)
+            });
+        }
         registry.tool(Tool::new(
             "brief",
             "What to know now: who waits, what is due, which calls come, what moved, what was decided. Of all of us, or with `who` of one \
@@ -65,7 +86,7 @@ const fn a_week() -> u32 {
 fn brief(asking: &Asking<'_>, ask: Ask) -> Result<Answer> {
     let known = &asking.brain.registry.sections;
     if let Some(unknown) = ask.sections.iter().find(|name| !known.contains_key(name.as_str())) {
-        let names = known.keys().copied().collect::<Vec<_>>().join(", ");
+        let names = known.keys().cloned().collect::<Vec<_>>().join(", ");
         return Err(Error::refused(format!("no section `{unknown}`; there are {names}")));
     }
     let clock = &asking.brain.store.clock;
@@ -86,13 +107,13 @@ fn brief(asking: &Asking<'_>, ask: Ask) -> Result<Answer> {
         Some(EACH) => {
             let mut all = Map::new();
             for name in asking.brain.config.people.keys() {
-                let of = ours(asking, name)?;
+                let of = one_of_ours(asking, name)?;
                 all.insert(name.clone(), sections(asking, &span(Some(of), MOST_EACH), &ask.sections)?.into());
             }
             answer.insert("each".into(), all.into());
         }
         Some(name) => {
-            let of = ours(asking, &resolve(asking, name)?)?;
+            let of = one_of_ours(asking, &resolve(asking, name)?)?;
             answer.insert("who".into(), json!({ "name": of.name, "id": of.entity }));
             if ask.sections.is_empty()
                 && let Some(next) = next_call(asking, &of)?
@@ -103,6 +124,29 @@ fn brief(asking: &Asking<'_>, ask: Ask) -> Result<Answer> {
         }
     }
     Ok(Answer::of(answer.into()))
+}
+
+/// The answer to a query of a pack. One that is wrong says so in its own place, and does not keep the rest from being told.
+fn ours(asking: &Asking<'_>, shown: &Shown, given: &[&dyn ToSql], most: usize) -> Result<Option<Value>> {
+    if shown
+        .needs
+        .as_ref()
+        .is_some_and(|need| !asking.brain.registry.views.iter().any(|view| view.name == *need))
+    {
+        return Ok(None);
+    }
+    // Each may name fewer than it is given.
+    let named =
+        (1..=given.len()).rev().find(|at| shown.query.contains(&format!("?{at}"))).unwrap_or_default();
+    let sql = shown.query.trim().trim_end_matches(';');
+    let mut found = match rows(asking, sql, &given[..named], if shown.one { 1 } else { most }) {
+        Ok(found) => found,
+        Err(error) => return Ok(Some(json!({ "wrong_in_the_pack": error.to_string() }))),
+    };
+    if shown.one {
+        return Ok(found.pop());
+    }
+    Ok((!found.is_empty()).then(|| found.into()))
 }
 
 fn sections(asking: &Asking<'_>, span: &Span, only: &[String]) -> Result<Map<String, Value>> {
@@ -137,7 +181,8 @@ fn resolve(asking: &Asking<'_>, name: &str) -> Result<String> {
     }
     let mut fits = Vec::new();
     for one in people.keys() {
-        let known = name_of(asking, ours(asking, one)?.entity.as_deref())?.unwrap_or_default().to_lowercase();
+        let known =
+            name_of(asking, one_of_ours(asking, one)?.entity.as_deref())?.unwrap_or_default().to_lowercase();
         if one.to_lowercase().starts_with(&low) || known.split(' ').any(|word| word == low) || known == low {
             fits.push(one.clone());
         }
@@ -154,7 +199,7 @@ fn resolve(asking: &Asking<'_>, name: &str) -> Result<String> {
     }
 }
 
-fn ours(asking: &Asking<'_>, name: &str) -> Result<Ours> {
+fn one_of_ours(asking: &Asking<'_>, name: &str) -> Result<Ours> {
     let Some(person) = asking.brain.config.people.get(name) else {
         return Err(Error::broken(format!("no person `{name}`")));
     };
