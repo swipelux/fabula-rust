@@ -150,12 +150,17 @@ fn sign(sign: &Sign) -> Result<String> {
                 text(topic)?
             )
         }
-        Sign::Record(RecordSign { source, field, is }) => format!(
-            "{by_item} and i.source = {} and exists (select 1 from json_each(d.fields, {}) held where held.value in ({}))",
-            text(source)?,
-            text(&format!("$.\"{}\"", field.replace('"', "")))?,
-            list(is, false)?
-        ),
+        Sign::Record(RecordSign { source, field, is, titled, not_titled }) => {
+            let has = |words: &[String]| words.iter().map(|word| in_title(word)).collect::<Result<Vec<_>>>();
+            let titled = if titled.is_empty() { String::new() } else { format!(" and ({})", has(titled)?.join(" or ")) };
+            let not = has(not_titled)?.iter().map(|one| format!(" and not {one}")).collect::<String>();
+            format!(
+                "{by_item} and i.source = {} and exists (select 1 from json_each(d.fields, {}) held where held.value in ({})){titled}{not}",
+                text(source)?,
+                text(&format!("$.\"{}\"", field.replace('"', "")))?,
+                list(is, false)?
+            )
+        }
         // From the labels to the companies: there are few of the one and many of the other, and SQLite would begin with the many.
         Sign::Label(LabelSign { label }) => format!(
             "select e.canonical_id as entity_id,
@@ -178,6 +183,29 @@ fn sign(sign: &Sign) -> Result<String> {
             format!("{by_item} and d.channel in ({channels}){spoke}")
         }
     })
+}
+
+/// What stands between two words of a title, besides a space.
+const BETWEEN: &str = "_-.,:;/\\()[]<>&+|\"'";
+
+/// Whether the title of `d` has these words, whole and in this order, however they are written: `Master services agreement` stands in
+/// `Lake_Master-Services Agreement (2).pdf`, and `nda` does not in `Mandarin`.
+fn in_title(words: &str) -> Result<String> {
+    let plain: String =
+        words.to_lowercase().chars().map(|c| if BETWEEN.contains(c) { ' ' } else { c }).collect();
+    let words = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    if words.is_empty() {
+        return Err(Error::config("packs", "`titled` and `not_titled` take words"));
+    }
+    let title = BETWEEN
+        .chars()
+        .map(|c| text(&c.to_string()))
+        .try_fold("lower(coalesce(d.title, ''))".to_owned(), |title, c| {
+            Ok::<_, Error>(format!("replace({title}, {}, ' ')", c?))
+        })?;
+    // Two spaces beside each other are one: three times over makes one of up to eight.
+    let title = (0..3).fold(title, |title, _| format!("replace({title}, '  ', ' ')"));
+    Ok(format!("instr(' ' || {title} || ' ', {}) > 0", text(&format!(" {words} "))?))
 }
 
 /// A word of a pack as SQL. Braces are the marks of a view, so no word may hold one.

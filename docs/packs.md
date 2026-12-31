@@ -97,6 +97,9 @@ ends = true                                                    # off the ladder,
 when = [{ source = "crm", field = "stage", is = ["lost"] }]
 ```
 
+Where many records fit and only some of them mean it, ask for words in the title: `{ source = "papers", field = "status", is = ["completed"], titled =
+["master services agreement", "msa"], not_titled = ["amendment"] }`. They are whole words, however they are written: `Lake_MSA-v2.pdf` has `msa`.
+
 A field that holds several values, such as customer and partner, shows a stage when one of them is named. The same goes for labels.
 
 A pack with stages replaces the ladder of the packs before it as a whole.

@@ -155,6 +155,12 @@ pub struct RecordSign {
     pub source: String,
     pub field: String,
     pub is: Vec<serde_json::Value>,
+    /// Only records whose title has one of these words, or phrases: an agreement and not every paper that was signed.
+    #[serde(default)]
+    pub titled: Vec<String>,
+    /// And none with one of these.
+    #[serde(default)]
+    pub not_titled: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
