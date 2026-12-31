@@ -288,9 +288,9 @@ pub struct Registry {
     pub openers: BTreeMap<&'static str, Opener>,
     /// How each kind of thing that people and agents write is taken back, but for claims.
     pub retracters: BTreeMap<&'static str, Retracter>,
-    pub facets: BTreeMap<&'static str, Facet>,
+    pub facets: BTreeMap<String, Facet>,
     /// What each module says in a brief, by the section's name.
-    pub sections: BTreeMap<&'static str, Section>,
+    pub sections: BTreeMap<String, Section>,
     pub misses: Vec<Miss>,
     pub checkups: Vec<Arc<dyn Checkup>>,
     /// What each module finds that a person must look at.
@@ -353,18 +353,18 @@ impl Registry {
 
     pub fn facet(
         &mut self,
-        name: &'static str,
+        name: impl Into<String>,
         say: impl Fn(&Asking<'_>, &str) -> Result<Option<Value>> + Send + Sync + 'static,
     ) {
-        self.facets.insert(name, Arc::new(say));
+        self.facets.insert(name.into(), Arc::new(say));
     }
 
     pub fn section(
         &mut self,
-        name: &'static str,
+        name: impl Into<String>,
         say: impl Fn(&Asking<'_>, &Span) -> Result<Option<Value>> + Send + Sync + 'static,
     ) {
-        self.sections.insert(name, Arc::new(say));
+        self.sections.insert(name.into(), Arc::new(say));
     }
 
     pub fn on_miss(&mut self, note: impl Fn(&Asking<'_>, &str, &str) -> Result<()> + Send + Sync + 'static) {

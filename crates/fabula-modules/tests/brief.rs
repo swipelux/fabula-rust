@@ -148,3 +148,54 @@ fn a_name_is_taken_as_people_say_it_and_never_guessed() {
     let wrong = bench.run("ann", "brief", json!({ "sections": ["gossip"] })).unwrap_err().to_string();
     assert!(wrong.contains("talks"), "{wrong}");
 }
+
+const SHOWS: &str = r#"
+[[in_brief]]
+id = "heard"
+query = "select title from items where kind = 'conversation' and at >= ?1 order by at desc"
+[[in_brief]]
+id = "count"
+one = true
+query = "select count(*) as talks from items where at between ?1 and ?2 and kind = 'conversation'"
+[[in_brief]]
+id = "far"
+needs = "nowhere"
+query = "select * from nowhere"
+[[in_brief]]
+id = "wrong"
+query = "select colour from items"
+[[of_company]]
+id = "spoke"
+one = true
+query = "select count(*) as times from entity_items where entity_id = ?1"
+"#;
+
+#[test]
+fn a_pack_adds_to_the_brief_and_to_a_companys_card_what_each_reader_may_see() {
+    let bench = Bench::with_files("", &[("packs/base/pack.toml", SHOWS)]);
+    call(&bench, ("calls", "Terms"), "2026-01-03T10:00:00Z", &[BEN, VIC]);
+    call(&bench, ("board", "Sale"), "2026-01-04T10:00:00Z", &[BEN, VIC]);
+    call(&bench, ("calls", "Before"), "2025-12-01T10:00:00Z", &[BEN, VIC]);
+    bench.take();
+    let told = |who: &str| brief(&bench, who, json!({}));
+    assert_eq!(told("ann")["heard"], json!([{ "title": "Sale" }, { "title": "Terms" }]));
+    assert_eq!(
+        (&told("ben")["heard"], &told("ben")["count"]),
+        (&json!([{ "title": "Terms" }]), &json!({ "talks": 1 }))
+    );
+    let ben = told("ben");
+    assert!(
+        ben["far"].is_null() && ben["wrong"]["wrong_in_the_pack"].as_str().unwrap().contains("colour"),
+        "{ben}"
+    );
+    assert!(brief(&bench, "ben", json!({ "who": "ben" }))["heard"].is_null(), "whose it is, nobody says");
+    let card =
+        |who: &str| bench.run(who, "open", json!({ "id": bench.fund() })).unwrap()["result"]["spoke"].clone();
+    assert_eq!((card("ann"), card("ben")), (json!({ "times": 3 }), json!({ "times": 2 })));
+    let vic =
+        bench.rows("ben", "select person_id as id from parties where side = 'them' limit 1")[0]["id"].clone();
+    assert!(
+        bench.run("ben", "open", json!({ "id": vic })).unwrap()["result"]["spoke"].is_null(),
+        "a person is no company"
+    );
+}

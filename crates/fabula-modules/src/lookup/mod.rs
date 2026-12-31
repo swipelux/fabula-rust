@@ -381,7 +381,7 @@ pub fn facets(asking: &Asking<'_>, id: &str) -> Result<Map<String, Value>> {
     let mut told = Map::new();
     for (name, say) in &asking.brain.registry.facets {
         if let Some(said) = say(asking, id)? {
-            told.insert((*name).to_owned(), said);
+            told.insert(name.clone(), said);
         }
     }
     Ok(told)

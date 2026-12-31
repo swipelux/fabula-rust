@@ -5,7 +5,10 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **Opening a company is quicker** where many records name it, such as its payments: its stages and its people are looked up by what it took part in.
 - A stream of the `sql` adapter can take its query from a file (`query_file`), and Postgres stops a query after a minute (`most_seconds`).
+- A stage can ask for words in a record's title (`titled`, `not_titled`): a signed agreement, and not every paper that was signed.
+  One that ends a climb can say which stage brings a company back (`back_at`), and that it holds for as long as the record says so (`now`).
 - **Search finds more of what you mean.** Each talk takes one place, with its best passage and how many more fit (`more_in_it`): a thread of mails, a
   day in a channel, a call. What a mail only copies from the one before counts after what was said. A word that stands in very many texts, such as
   `our`, is not asked for when there are others. Filters are applied before the best are chosen, and `entity` also takes what a company is only
@@ -16,6 +19,7 @@ change with a minor version, and it says so here. The database always upgrades i
 - **A channel's company:** a record of your CRM can name the channel of its company (`rooms`), and what is said there is then of that company, also
   when only your own people wrote. Whoever from outside writes there is the better proof, and such a tie only holds back. `fabula join
   room:chat/C0123 domain:lake.example` says it without a CRM.
+- A pack can add to a brief (`[[in_brief]]`) and to what is shown of a company (`[[of_company]]`), each with one query.
 - **What to know now** (`brief`, on by default): the tool `brief` puts together who waits, what is due, which calls come, what moved, what became of
   promises and what was decided in these days, for all of us, for one of ours (`who`), or shortly for `each`. For one it begins with their next
   call within a day and what to know of that company before it. Each module says its part, and one of your own can too (`registry.section`).

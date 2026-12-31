@@ -1,6 +1,8 @@
 //! How far each company got, by the ladder of a pack. It is worked out as it is read, from what the reader may see: so it needs no
 //! job, is never late, and a call that is taken back takes the stage it showed with it.
 
+use std::fmt::Write as _;
+
 use fabula_core::registry::{Asking, Span};
 use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, View};
 use serde_json::{Value, json};
@@ -79,11 +81,11 @@ impl Module for Stages {
             &format!("How far each company is now: the last stage it reached. In order: {names}. `rank` counts them from 0, `rests_on` shows it."),
             &format!(
                 "select entity_id, stage, title, rank, reached_at, rests_on from (
-                     select *, row_number() over (
-                         partition by entity_id order by (ends and reached_at >= coalesce(climbed, '')) desc, ends, rank desc) as place
-                     from (select *, max(case when not ends then reached_at end) over (partition by entity_id) as climbed
-                           from ({steps})))
-                 where place = 1"
+                     select *, row_number() over (partition by entity_id order by (ends and {}) desc, ends, rank desc) as place
+                     from (select *, {} as climbed from ({steps})))
+                 where place = 1",
+                holds(&stages),
+                climbed(&stages)?,
             ),
         ));
         registry.section("moves", section);
@@ -93,6 +95,44 @@ impl Module for Stages {
         });
         Ok(())
     }
+}
+
+/// Whether an ending stage still holds: nobody climbed after it, or it holds now whatever came after.
+fn holds(stages: &[Stage]) -> String {
+    let now: Vec<String> =
+        stages.iter().enumerate().filter(|(_, stage)| stage.now).map(|(rank, _)| rank.to_string()).collect();
+    format!("(rank in ({}) or reached_at >= coalesce(climbed, ''))", now.join(", "))
+}
+
+/// When a company last came to a stage that brings it back from the ending one of the row.
+fn climbed(stages: &[Stage]) -> Result<String> {
+    let last = |from: usize| {
+        format!(
+            "max(case when not ends and rank >= {from} then reached_at end) over (partition by entity_id)"
+        )
+    };
+    let mut cases = String::new();
+    for (rank, stage) in stages.iter().enumerate() {
+        if !stage.ends && (stage.now || stage.back_at.is_some()) {
+            let what = format!(
+                "the stage `{}` does not end anything, so `now` and `back_at` say nothing of it",
+                stage.id
+            );
+            return Err(Error::config("modules.stages", what));
+        }
+        let Some(back) = &stage.back_at else { continue };
+        let from = stages.iter().position(|one| one.id == *back && !one.ends);
+        let from = from.ok_or_else(|| {
+            let what = format!(
+                "the stage `{}` names `{back}` in `back_at`, which is no stage to climb to",
+                stage.id
+            );
+            Error::config("modules.stages", what)
+        })?;
+        write!(cases, " when {rank} then {}", last(from))
+            .map_err(|error| Error::broken(error.to_string()))?;
+    }
+    Ok(if cases.is_empty() { last(0) } else { format!("case rank{cases} else {} end", last(0)) })
 }
 
 fn signs_of(stage: &Stage) -> Result<String> {
@@ -114,21 +154,27 @@ fn signs(stages: &[Stage]) -> Result<String> {
     Ok(stages.iter().map(one).collect::<Result<Vec<_>>>()?.join(" union all "))
 }
 
+/// Each stage once: a ladder is climbed at the first sign, and a company leaves it at the last. By a window and not by groups: SQLite takes
+/// a question for one company through the one to the tables, and works out the other for all of them first.
 fn steps(stages: &[Stage]) -> Result<String> {
     let mut all = Vec::new();
     for (rank, stage) in stages.iter().enumerate() {
-        let signs = signs_of(stage)?;
-        // A ladder is climbed at the first sign; a company leaves it at the last.
-        let which = if stage.ends { "max" } else { "min" };
         all.push(format!(
-            "select {} as stage, {} as title, {rank} as rank, {} as ends, entity_id, {which}(at) as reached_at, rests_on
-             from ({signs}) group by entity_id",
+            "select {} as stage, {} as title, {rank} as rank, {} as ends, entity_id, at, rests_on from ({})",
             text(&stage.id)?,
             text(&stage.title)?,
             i32::from(stage.ends),
+            signs_of(stage)?,
         ));
     }
-    Ok(all.join(" union all "))
+    Ok(format!(
+        "select stage, title, rank, ends, entity_id, at as reached_at, rests_on from (
+             select *, row_number() over (
+                 partition by entity_id, rank order by case when ends then '' else at end, case when ends then at end desc, rests_on) as place
+             from ({}))
+         where place = 1",
+        all.join(" union all ")
+    ))
 }
 
 /// The companies a sign holds for: `entity_id`, `at`, `rests_on`.
@@ -150,12 +196,17 @@ fn sign(sign: &Sign) -> Result<String> {
                 text(topic)?
             )
         }
-        Sign::Record(RecordSign { source, field, is }) => format!(
-            "{by_item} and i.source = {} and exists (select 1 from json_each(d.fields, {}) held where held.value in ({}))",
-            text(source)?,
-            text(&format!("$.\"{}\"", field.replace('"', "")))?,
-            list(is, false)?
-        ),
+        Sign::Record(RecordSign { source, field, is, titled, not_titled }) => {
+            let has = |words: &[String]| words.iter().map(|word| in_title(word)).collect::<Result<Vec<_>>>();
+            let titled = if titled.is_empty() { String::new() } else { format!(" and ({})", has(titled)?.join(" or ")) };
+            let not = has(not_titled)?.iter().map(|one| format!(" and not {one}")).collect::<String>();
+            format!(
+                "{by_item} and i.source = {} and exists (select 1 from json_each(d.fields, {}) held where held.value in ({})){titled}{not}",
+                text(source)?,
+                text(&format!("$.\"{}\"", field.replace('"', "")))?,
+                list(is, false)?
+            )
+        }
         // From the labels to the companies: there are few of the one and many of the other, and SQLite would begin with the many.
         Sign::Label(LabelSign { label }) => format!(
             "select e.canonical_id as entity_id,
@@ -178,6 +229,29 @@ fn sign(sign: &Sign) -> Result<String> {
             format!("{by_item} and d.channel in ({channels}){spoke}")
         }
     })
+}
+
+/// What stands between two words of a title, besides a space.
+const BETWEEN: &str = "_-.,:;/\\()[]<>&+|\"'";
+
+/// Whether the title of `d` has these words, whole and in this order, however they are written: `Master services agreement` stands in
+/// `Lake_Master-Services Agreement (2).pdf`, and `nda` does not in `Mandarin`.
+fn in_title(words: &str) -> Result<String> {
+    let plain: String =
+        words.to_lowercase().chars().map(|c| if BETWEEN.contains(c) { ' ' } else { c }).collect();
+    let words = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    if words.is_empty() {
+        return Err(Error::config("packs", "`titled` and `not_titled` take words"));
+    }
+    let title = BETWEEN
+        .chars()
+        .map(|c| text(&c.to_string()))
+        .try_fold("lower(coalesce(d.title, ''))".to_owned(), |title, c| {
+            Ok::<_, Error>(format!("replace({title}, {}, ' ')", c?))
+        })?;
+    // Two spaces beside each other are one: three times over makes one of up to eight.
+    let title = (0..3).fold(title, |title, _| format!("replace({title}, '  ', ' ')"));
+    Ok(format!("instr(' ' || {title} || ' ', {}) > 0", text(&format!(" {words} "))?))
 }
 
 /// A word of a pack as SQL. Braces are the marks of a view, so no word may hold one.

@@ -95,7 +95,14 @@ id = "lost"
 title = "Lost"
 ends = true                                                    # off the ladder, until they climb again
 when = [{ source = "crm", field = "stage", is = ["lost"] }]
+back_at = "agreed"                                             # the lowest stage that brings them back; without it any does
 ```
+
+`now = true` on a stage that ends something is for a field that says how it is now and not since when, such as "left us" on the company's record: it
+holds for as long as the record says so, whatever came before or after.
+
+Where many records fit and only some of them mean it, ask for words in the title: `{ source = "papers", field = "status", is = ["completed"], titled =
+["master services agreement", "msa"], not_titled = ["amendment"] }`. They are whole words, however they are written: `Lake_MSA-v2.pdf` has `msa`.
 
 A field that holds several values, such as customer and partner, shows a stage when one of them is named. The same goes for labels.
 
@@ -131,6 +138,22 @@ needs = "labels"                                               # left out while 
 One SELECT (SQLite) over the views that `fabula about` lists, your own among them. It reads no table, so nobody gets more from it than they may
 see: the same view gives two people two answers. `about` is what an agent goes by, so say what a row is. What is wrong with a view is told when
 Fabula starts.
+
+## What to show, in a brief and of a company
+
+```toml
+[[in_brief]]
+id = "payments"                    # the name of the section in `brief`
+query = "select company, sum(amount) as paid from payments where at >= ?1 group by 1 order by 2 desc"
+
+[[of_company]]
+id = "paid"                        # shown wherever a company is opened, and before a call with it
+one = true                         # one row, shown as it is; without it, a list
+query = "select count(*) as payments, sum(amount) as paid from payments where company_id = ?1"
+```
+
+Each is one SELECT over the readers' views, so everyone gets the answer from what they may see. In a brief `?1` is the moment it begins with and `?2` now;
+it is told of all of us, and not of one. Of a company `?1` is its id. `needs = "payments"` leaves one out while there is no such view.
 
 ## Terms, for `terms`
 
