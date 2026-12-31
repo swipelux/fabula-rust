@@ -411,7 +411,7 @@ BREAKS = [
      "!class.trim().eq_ignore_ascii_case(\"PUBLIC\")", "[\"PRIVATE\", \"CONFIDENTIAL\"].contains(&class.trim())",
      "fabula-modules fifth_look_sources"),
     ("a rule for a source that is not there is taken in silence", f"{CORE}/config.rs",
-     "*one != crate::collect::OWN && !self.sources.contains_key(*one)", "*one != crate::collect::OWN && !self.sources.contains_key(*one) && false",
+     "filter(|one| !there(one))", "filter(|one| !there(one) && false)",
      "fabula-modules fifth_look_ways_out"),
     ("a rule for a label that nothing gives is taken in silence", f"{MODULES}/labels.rs",
      "asked.find(|label| !given(label))", "asked.find(|label| !given(label) && false)",
