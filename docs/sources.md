@@ -78,6 +78,9 @@ secrets = { url = "env:ANN_CALENDAR" }
 An app with a bot token, invited to the channels it should read. A channel is read a day at a time, with the replies to that day's
 messages. A private channel (`private = true`) shows to its own members only. Direct messages are never read.
 
+With `read_by = "audience"` private channels show to all of the audience, as public ones do. A channel you share with a customer needs it: Slack
+does not tell the addresses of the people on their side, so its members cannot be named, and without it nobody is shown such a channel.
+
 `since = "2025-01-01"` leaves out what is older. Slack allows about 50 requests a minute for each kind and app. If another program reads
 with the same app, `pause_ms = 2000` leaves it room.
 

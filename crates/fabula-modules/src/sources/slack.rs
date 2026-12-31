@@ -27,9 +27,11 @@ struct Config {
     /// Names without `#`. Without it, every channel the token is in.
     #[serde(default)]
     channels: Vec<String>,
-    /// Private channels are read too, each shown to its own members only.
+    /// Private channels are read too.
     #[serde(default)]
     private: bool,
+    #[serde(default)]
+    read_by: ReadBy,
     /// How many days back a new reply or an edit is still noticed between two full reads.
     #[serde(default = "week")]
     look_back_days: i64,
@@ -43,6 +45,17 @@ struct Config {
     files: bool,
     #[serde(default = "address")]
     url: String,
+}
+
+/// Who may read a private channel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ReadBy {
+    /// Its own members.
+    #[default]
+    Members,
+    /// Everyone in the source's audience, as with a public one: for a company whose channels are open to all of it.
+    Audience,
 }
 
 const fn week() -> i64 {
@@ -60,8 +73,8 @@ impl AdapterKind for Slack {
         AdapterInfo {
             kind: "slack".into(),
             title: "Slack".into(),
-            summary: "Channels, one item a day, with replies. A private channel shows only to its members. Direct messages are \
-                      never read."
+            summary: "Channels, one item a day, with replies. A private channel shows only to its members, unless you say otherwise. \
+                      Direct messages are never read."
                 .into(),
             document_version: 2,
             config_schema: json!({
@@ -69,7 +82,11 @@ impl AdapterKind for Slack {
                 "properties": {
                     "channels": { "type": "array", "items": { "type": "string" }, "description": "Names without #; without \
                                   it, every channel the token is in" },
-                    "private": { "type": "boolean", "default": false },
+                    "private": { "type": "boolean", "default": false, "description": "Whether private channels that the token is in \
+                                 are read" },
+                    "read_by": { "type": "string", "enum": ["members", "audience"], "default": "members", "decides_readers": true,
+                                 "description": "members: a private channel shows to its own members. audience: to all of the \
+                                 audience, as a public one does" },
                     "look_back_days": { "type": "integer", "default": 7 },
                     "since": { "type": "string", "description": "The first day wanted: 2025-01-31. Without it, everything" },
                     "pause_ms": { "type": "integer", "default": 0, "description": "The least time between two requests. Slack \
@@ -202,7 +219,7 @@ impl Reader {
 
     /// The members of a private channel, by address. One address we cannot see makes the list unknown, not shorter.
     fn readers(&mut self, channel: &Channel) -> Result<Readers, AdapterError> {
-        if !channel.private {
+        if !channel.private || self.config.read_by == ReadBy::Audience {
             return Ok(Readers::AsConfigured);
         }
         let mut list = Vec::new();
