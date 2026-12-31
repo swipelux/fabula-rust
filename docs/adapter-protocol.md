@@ -132,8 +132,9 @@ its result changes, and every stored item is parsed again, with no call to the s
 - **`channel`**: one word a reader would use: `call`, `mail`, `chat`, `issue`, `doc`, `crm`.
 - **`parties`** are whoever took part. A key identifies one person or company and nobody else: `email`, `domain`, or an id of your
   system. A name is not a key. Do not say whose side anyone is on: Fabula knows its own people.
-- **`segments`** are the text, in order, one per speaker's turn or paragraph. Mark copied text `quoted` and automatic text
-  `system`: neither is ever a quote for a claim.
+- **`segments`** are the text, in order, one per speaker's turn or paragraph. Mark copied text `quoted`, automatic text
+  `system` and what a file says that came along `file`: none of them is ever a quote for a claim, and a model that reads the item is not
+  given the last.
 - **`noise`**, with why, for what nobody should read: a newsletter, a day on which only bots wrote. It is kept and not shown.
 
 ## What separates programs, and what does not

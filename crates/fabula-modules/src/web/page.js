@@ -571,11 +571,15 @@ function claim(result, notes) {
 /** Text with its addresses as links. */
 const flowing = (text) => linked(text).map((part) => (part.url ? outside(part.url, part.text) ?? part.text : part.text));
 
-/** Lines as a talk: a name where another begins to speak, and what a mail copies from the one before folded away. */
+/** What is folded away in a talk: what a mail copies from the one before, and what came with it as a file. */
+const FOLDED = { quoted: "Copied from earlier", file: "What a file says that came with it" };
+
+/** Lines as a talk: a name where another begins to speak. */
 function talk(text, wanted) {
   let mark = wanted;
   let speaker = null;
-  let quoted = null;
+  let fold = null;
+  let folded = null;
   return (lines) => {
     for (const line of lines) {
       const cut = around(line.text, mark);
@@ -583,13 +587,14 @@ function talk(text, wanted) {
       if (line.role === "body") speaker = line.speaker;
       const made = el("p", { class: line.role === "body" ? "" : "dim" }, who,
         cut ? [flowing(cut[0]), el("mark", { id: "wanted" }, flowing(cut[1])), flowing(cut[2])] : flowing(line.text));
-      if (line.role !== "quoted") {
-        quoted = null;
+      if (line.role !== folded) fold = null;
+      folded = line.role;
+      if (!FOLDED[line.role]) {
         text.append(made);
       } else {
-        if (!quoted) text.append(quoted = el("details", { class: "quoted" }, el("summary", {}, "Copied from earlier")));
-        quoted.append(made);
-        if (cut) quoted.open = true;
+        if (!fold) text.append(fold = el("details", { class: "quoted" }, el("summary", {}, FOLDED[line.role])));
+        fold.append(made);
+        if (cut) fold.open = true;
       }
       if (cut) mark = null;
     }

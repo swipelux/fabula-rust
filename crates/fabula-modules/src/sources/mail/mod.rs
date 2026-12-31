@@ -11,9 +11,11 @@ use fabula_core::protocol::{
     AdapterError, Body, Document, DocumentKind, Key, Party, PartyKind, RawItem, Readers, Segment,
     SegmentRole, Timestamp,
 };
-use mail_parser::{AddressList, Message, MessageParser, PartKind};
+use mail_parser::{AddressList, Message, MessageParser, MessagePart, PartKind};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+
+use crate::files::{self, FileText};
 
 /// Headers that say how a message travelled: another in each mailbox, and nothing about what was said.
 const TRAVEL: &[&str] = &[
@@ -60,7 +62,7 @@ struct Address {
     email: String,
 }
 
-/// A message as it is kept: everything a person can read in it, without the bytes of what is attached.
+/// A message as it is kept: everything a person can read in it. Of what is attached the name, and the text where it has one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Letter {
     /// The id it was sent with.
@@ -77,6 +79,8 @@ struct Letter {
     text: Option<String>,
     html: Option<String>,
     attachments: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    files: Vec<FileText>,
 }
 
 fn addresses(list: Option<AddressList<'_>>) -> Vec<Address> {
@@ -134,7 +138,7 @@ fn id_from_headers(headers: &[u8]) -> Option<String> {
 }
 
 impl Letter {
-    fn read(bytes: &[u8]) -> Result<Self, AdapterError> {
+    fn read(bytes: &[u8], with_files: bool) -> Result<Self, AdapterError> {
         let message = MessageParser::default()
             .parse(bytes)
             .ok_or_else(|| AdapterError::permanent("not a mail message"))?;
@@ -159,7 +163,7 @@ impl Letter {
         let attachments = message.attachments().map(|part| {
             part.attachment_name().map_or_else(|| "a file with no name".to_owned(), ToOwned::to_owned)
         });
-        Ok(Self {
+        let mut letter = Self {
             id: id_of(&message),
             item: item_id(&message),
             date: when(&message),
@@ -171,7 +175,13 @@ impl Letter {
             text: own(false),
             html: own(true),
             attachments: attachments.collect(),
-        })
+            files: Vec::new(),
+        };
+        // What no person wrote is shown to nobody, and neither is what came with it.
+        if with_files && letter.automatic().is_none() {
+            letter.files = message.attachments().filter_map(|part| file(&part)).collect();
+        }
+        Ok(letter)
     }
 
     fn header(&self, name: &str) -> Option<&str> {
@@ -243,7 +253,7 @@ impl Letter {
             at: None,
             role,
         });
-        let segments: Vec<Segment> = segments.collect();
+        let segments: Vec<Segment> = segments.chain(self.files.iter().flat_map(FileText::segments)).collect();
         let mut fields = [("thread".to_owned(), json!(self.thread()))]
             .into_iter()
             .collect::<std::collections::BTreeMap<_, _>>();
@@ -267,6 +277,24 @@ impl Letter {
     }
 }
 
+/// What a file says that came with a mail. None for a picture and whatever else has no text.
+fn file(part: &MessagePart<'_>) -> Option<FileText> {
+    let kind = part.content_type();
+    let mime = kind.map(|kind| format!("{}/{}", kind.ctype(), kind.subtype().unwrap_or_default()));
+    // A text comes in the letters its sender uses, which the mail tells and the file does not.
+    let data = part.text().map_or_else(|| part.decoded().into_owned(), |text| text.into_owned().into_bytes());
+    files::read(part.attachment_name()?, &mime.unwrap_or_default(), &data)
+}
+
+fn files_schema() -> serde_json::Value {
+    json!({ "type": "boolean", "default": true,
+            "description": "Whether the text of what is attached is kept and searched: PDF, Word, Excel, PowerPoint and plain files" })
+}
+
+const fn yes() -> bool {
+    true
+}
+
 /// Who may read the mails of a mailbox, as far as the mailbox can say.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -285,8 +313,8 @@ fn read_by_schema() -> serde_json::Value {
 }
 
 /// A message as an item, from the mailbox of `owner`.
-fn item(bytes: &[u8], owner: &str, read_by: ReadBy) -> Result<RawItem, AdapterError> {
-    let letter = Letter::read(bytes)?;
+fn item(bytes: &[u8], owner: &str, read_by: ReadBy, with_files: bool) -> Result<RawItem, AdapterError> {
+    let letter = Letter::read(bytes, with_files)?;
     let readers = match read_by {
         ReadBy::Audience => Readers::AsConfigured,
         ReadBy::Participants => {
@@ -330,7 +358,7 @@ mod tests {
             assert!(text.contains(old), "{old}");
             text.replace(old, new)
         });
-        Letter::read(text.as_bytes()).unwrap()
+        Letter::read(text.as_bytes(), true).unwrap()
     }
 
     #[test]
@@ -368,7 +396,7 @@ mod tests {
     #[test]
     fn a_mail_without_an_id_has_the_same_one_everywhere() {
         let bare = MAIL.replace("Message-ID: <a1@fund.test>\r\n", "");
-        let whole = Letter::read(bare.as_bytes()).unwrap().item;
+        let whole = Letter::read(bare.as_bytes(), true).unwrap().item;
         let headers = bare.split("\r\n\r\n").next().unwrap();
         assert_eq!(id_from_headers(format!("{headers}\r\n\r\n").as_bytes()), Some(whole.clone()));
         assert!(whole.starts_with("without-id-"));
@@ -376,7 +404,7 @@ mod tests {
 
     #[test]
     fn its_readers_are_those_who_had_it() {
-        let readers = |read_by| item(MAIL.as_bytes(), "Eve@acme.test", read_by).unwrap().readers;
+        let readers = |read_by| item(MAIL.as_bytes(), "Eve@acme.test", read_by, true).unwrap().readers;
         let all = ["ann@acme.test", "ben@acme.test", "eve@acme.test", "vic@fund.test"];
         assert_eq!(readers(ReadBy::Participants), Readers::Also(all.map(String::from).to_vec()));
         assert_eq!(readers(ReadBy::Audience), Readers::AsConfigured);

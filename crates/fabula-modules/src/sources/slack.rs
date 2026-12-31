@@ -5,15 +5,16 @@ use std::time::Duration;
 
 use fabula_core::http::{Http, Request};
 use fabula_core::protocol::{
-    Adapter, AdapterError, AdapterInfo, Body, Check, Coverage, Document, DocumentKind, GoneBy, Key, Mode,
-    Out, Party, PartyKind, RawItem, ReadRequest, Readers, SecretSpec, Segment, SegmentRole, Stream,
-    Timestamp,
+    Adapter, AdapterError, AdapterInfo, Body, Check, Coverage, Document, DocumentKind, ErrorClass, GoneBy,
+    Key, Mode, Out, Party, PartyKind, RawItem, ReadRequest, Readers, SecretSpec, Segment, SegmentRole,
+    Stream, Timestamp,
 };
 use fabula_core::registry::{AdapterKind, SourceSetup};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::shape::text_at;
+use crate::files::{self, FileText};
 use crate::slack::accepted;
 
 const DAY: i64 = 86_400;
@@ -37,6 +38,9 @@ struct Config {
     /// The least time between two requests. Slack counts them by app, so another program that uses the same one needs its share.
     #[serde(default)]
     pause_ms: u64,
+    /// The text of the files that were put into a channel. It takes the right `files:read`.
+    #[serde(default)]
+    files: bool,
     #[serde(default = "address")]
     url: String,
 }
@@ -70,13 +74,15 @@ impl AdapterKind for Slack {
                     "since": { "type": "string", "description": "The first day wanted: 2025-01-31. Without it, everything" },
                     "pause_ms": { "type": "integer", "default": 0, "description": "The least time between two requests. Slack \
                                   allows about 50 a minute for each app: leave room when another program uses the same one" },
+                    "files": { "type": "boolean", "default": false, "description": "Whether the text of files is kept and searched: \
+                               PDF, Word, Excel, PowerPoint and plain ones. The token needs files:read" },
                     "url": { "type": "string", "default": address() }
                 }
             }),
             secrets: vec![SecretSpec {
                 name: "token".into(),
                 help: "A bot token (xoxb-) with channels:read, channels:history, users:read and users:read.email; for private \
-                       channels also groups:read and groups:history."
+                       channels also groups:read and groups:history, and for the text of files files:read."
                     .into(),
                 required: true,
             }],
@@ -160,16 +166,21 @@ impl Reader {
         }
     }
 
-    /// Without mail addresses nobody can be told from an outsider, and a private channel's members cannot be named.
-    fn sees_addresses(&self) -> Result<Option<Check>, AdapterError> {
+    /// Without mail addresses nobody can be told from an outsider, and a private channel's members cannot be named. Without the right to
+    /// files Slack gives a page to sign in on in place of each.
+    fn lacks(&self) -> Result<Vec<Check>, AdapterError> {
         let request = Request::get(format!("{}/auth.test", self.config.url.trim_end_matches('/')));
         let answer = self.http.send(&request)?;
-        let lacks = answer
-            .header("x-oauth-scopes")
-            .is_some_and(|scopes| !scopes.split(',').any(|scope| scope.trim() == "users:read.email"));
+        let lacks = |right: &str| {
+            let rights = answer.header("x-oauth-scopes");
+            rights.is_some_and(|rights| !rights.split(',').any(|one| one.trim() == right))
+        };
         let fix = "give the token users:read.email; without it nobody here is tied to a mail address, whose side they are on is \
                    not known, and private channels stay held";
-        Ok(lacks.then(|| Check::failed("see mail addresses", fix)))
+        let addresses = lacks("users:read.email").then(|| Check::failed("see mail addresses", fix));
+        let files = (self.config.files && lacks("files:read"))
+            .then(|| Check::failed("read files", "give the token files:read, or say `files = false`"));
+        Ok(addresses.into_iter().chain(files).collect())
     }
 
     fn channels(&self) -> Result<Vec<Channel>, AdapterError> {
@@ -246,6 +257,46 @@ impl Reader {
         Ok(messages)
     }
 
+    /// Puts what they say with the files of a message and of its replies.
+    fn read_files(&self, message: &mut Value) -> Result<(), AdapterError> {
+        for file in message["files"].as_array_mut().into_iter().flatten() {
+            if let Some(found) = self.file(file)? {
+                file["says"] = json!(found);
+            }
+        }
+        message["replies"].as_array_mut().into_iter().flatten().try_for_each(|reply| self.read_files(reply))
+    }
+
+    fn file(&self, file: &Value) -> Result<Option<FileText>, AdapterError> {
+        let name = text_at(file, "name").unwrap_or_default();
+        let mime = text_at(file, "mimetype").unwrap_or_default();
+        // One that lies elsewhere, such as a link to a drive, has an address where our key must not go.
+        let address = text_at(file, "url_private_download").filter(|address| self.is_slacks(address));
+        let Some((address, ending)) = address.zip(files::ending(&name, &mime)) else { return Ok(None) };
+        let answer = match self.http.send(&Request::file(address)) {
+            Ok(answer) => answer,
+            // One that is closed to us holds up nothing else.
+            Err(error) if matches!(error.class, ErrorClass::Permanent | ErrorClass::Auth) => {
+                return Ok(Some(refused(name)));
+            }
+            Err(error) => return Err(error),
+        };
+        let page = answer.header("content-type").is_some_and(|kind| kind.starts_with("text/html"));
+        if answer.is_missing() || page && !ending.starts_with("htm") {
+            return Ok(Some(refused(name)));
+        }
+        Ok(files::read(&name, &mime, &answer.bytes))
+    }
+
+    fn is_slacks(&self, address: &str) -> bool {
+        let host =
+            |address: &str| Some(address.split_once("://")?.1.split(['/', '?', '#']).next()?.to_lowercase());
+        let there = host(address);
+        there == host(&self.config.url)
+            || address.starts_with("https://")
+                && there.is_some_and(|host| host.ends_with(".slack.com") && !host.contains('@'))
+    }
+
     fn day(
         &mut self,
         channel: &Channel,
@@ -254,6 +305,9 @@ impl Reader {
         readers: &Readers,
     ) -> Result<RawItem, AdapterError> {
         said.sort_by_key(|message| text_at(message, "ts"));
+        if self.config.files {
+            said.iter_mut().try_for_each(|message| self.read_files(message))?;
+        }
         let said: Vec<Value> = said.iter().map(essence).collect();
         let ids: BTreeSet<String> = said
             .iter()
@@ -303,12 +357,24 @@ fn essence(message: &Value) -> Value {
         }
     }
     if let Some(files) = kept.get_mut("files").and_then(Value::as_array_mut) {
-        *files = files.iter().map(|file| json!({ "name": file["name"], "title": file["title"] })).collect();
+        *files = files.iter().map(named).collect();
     }
     if let Some(replies) = message["replies"].as_array() {
         kept.insert("replies".to_owned(), replies.iter().map(essence).collect());
     }
     Value::Object(kept)
+}
+
+fn named(file: &Value) -> Value {
+    let mut kept = json!({ "name": file["name"], "title": file["title"] });
+    if !file["says"].is_null() {
+        kept["says"] = file["says"].clone();
+    }
+    kept
+}
+
+fn refused(name: String) -> FileText {
+    FileText { name, why: Some("not read: Slack does not give it".into()), parts: Vec::new() }
 }
 
 fn second(message: &Value) -> i64 {
@@ -324,7 +390,7 @@ impl Adapter for Reader {
                     "list channels: in {}",
                     found.iter().filter(|channel| !channel.closed).count()
                 )));
-                checks.extend(self.sees_addresses()?);
+                checks.extend(self.lacks()?);
                 let here: BTreeSet<&str> = found.iter().map(|channel| channel.name.as_str()).collect();
                 for name in self.config.channels.iter().filter(|name| !here.contains(name.as_str())) {
                     let fix = "invite the app to it, and set `private = true` if it is private";
@@ -440,6 +506,9 @@ impl Talk<'_> {
             text: text.trim().to_owned(),
         };
         self.document.segments.push(segment);
+        let says = message["files"].as_array().into_iter().flatten();
+        let says = says.filter_map(|file| serde_json::from_value::<FileText>(file["says"].clone()).ok());
+        self.document.segments.extend(says.flat_map(|file| file.segments()));
     }
 
     fn speaker(&mut self, message: &Value) -> Option<usize> {

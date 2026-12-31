@@ -27,6 +27,7 @@ use anyhow::Result;
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use fabula_core::{Brain, Clock, Config, Module};
+use fabula_modules::files;
 
 /// A company brain that can prove what it says.
 #[derive(Parser)]
@@ -156,6 +157,9 @@ enum Command {
         /// A source of the config, which must hold a few items.
         source: String,
     },
+    /// What Fabula starts to read one file apart from itself: the file on standard input, its text on standard output.
+    #[command(name = files::COMMAND, hide = true)]
+    ReadFile { ending: String },
     #[command(external_subcommand)]
     Tool(Vec<String>),
 }
@@ -168,6 +172,12 @@ pub fn main(modules: &[Box<dyn Module>]) -> ExitCode {
     if !asks_tools && given.value_source("at") == Some(ValueSource::CommandLine) {
         eprintln!("only tools can be asked elsewhere; run this one beside the database");
         return ExitCode::FAILURE;
+    }
+    if let Command::ReadFile { ending } = &cli.command {
+        return files::answer(ending).map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
+    }
+    if let Ok(program) = std::env::current_exe() {
+        files::read_apart(program);
     }
     log(matches!(cli.command, Command::Run { .. }));
     match go(cli, modules) {
@@ -259,6 +269,7 @@ fn go(cli: Cli, modules: &[Box<dyn Module>]) -> Result<bool> {
         | Command::Adapters { .. }
         | Command::Modules
         | Command::BackupKey { .. }
-        | Command::Restore { .. } => Ok(true),
+        | Command::Restore { .. }
+        | Command::ReadFile { .. } => Ok(true),
     }
 }

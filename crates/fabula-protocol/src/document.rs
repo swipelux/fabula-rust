@@ -116,6 +116,8 @@ pub enum SegmentRole {
     Quoted,
     /// Written by the system: "Ann joined the channel".
     System,
+    /// What a file says that came with it. Searched and shown, never quoted as said here: who wrote the file is not known.
+    File,
 }
 
 /// A stretch of text by one speaker. In order.

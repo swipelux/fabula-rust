@@ -15,13 +15,13 @@ use imap_proto::NameAttribute;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{ReadBy, first_day, id_from_headers, item, normalize, read_by_schema};
+use super::{ReadBy, files_schema, first_day, id_from_headers, item, normalize, read_by_schema, yes};
 use crate::net;
 use crate::sources::google::token_by_refresh;
 
 const STREAM: &str = "mail";
 const PATIENCE: Duration = Duration::from_secs(120);
-/// Of a larger mail only the start is fetched: the text comes first, and what is attached is not kept anyway.
+/// Of a larger mail only the start is fetched: the text comes first. A file that is cut off there is told as not read.
 const MOST_BYTES: u32 = 4_000_000;
 /// Mails fetched in one go, and headers.
 const MAILS: usize = 20;
@@ -41,6 +41,8 @@ struct Config {
     since: Option<String>,
     #[serde(default)]
     read_by: ReadBy,
+    #[serde(default = "yes")]
+    files: bool,
     /// Sign in with a refresh token at this address instead of a password. Microsoft and Google have no other way for most.
     oauth_url: Option<String>,
     /// No encryption. Only for a server on this machine.
@@ -72,6 +74,7 @@ impl AdapterKind for Imap {
                                  junk and drafts" },
                     "since": { "type": "string", "description": "The first day wanted: 2025-01-31. Without it, everything" },
                     "read_by": read_by_schema(),
+                    "files": files_schema(),
                     "oauth_url": { "type": "string", "description": "Sign in with a refresh token at this address: \
                                    https://oauth2.googleapis.com/token, or \
                                    https://login.microsoftonline.com/common/oauth2/v2.0/token" },
@@ -358,6 +361,7 @@ struct Round<'a> {
     given: BTreeSet<String>,
     user: String,
     read_by: ReadBy,
+    files: bool,
     /// `SINCE 31-Jan-2025`, or `ALL`.
     wanted: String,
 }
@@ -415,7 +419,7 @@ impl Round<'_> {
         let found = self.mailbox.uid_fetch(set(uids), what).map_err(|error| failed(folder, &error))?;
         for one in found.iter().filter(|one| !thrown_away(one)) {
             let Some(bytes) = one.body() else { continue };
-            match item(bytes, &self.user, self.read_by) {
+            match item(bytes, &self.user, self.read_by, self.files) {
                 Ok(item) if self.given.insert(item.id.clone()) => self.out.item(item)?,
                 Ok(_) => {}
                 Err(error) => {
@@ -474,6 +478,7 @@ impl Adapter for Reader {
             given: BTreeSet::new(),
             user: self.config.user.clone(),
             read_by: self.config.read_by,
+            files: self.config.files,
             wanted: wanted.unwrap_or_else(|| "ALL".into()),
         };
         for folder in &folders {

@@ -9,8 +9,9 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-default = ["postgres", "anthropic", "mail", "calendar", "chat", "backup"]
+default = ["postgres", "anthropic", "mail", "calendar", "chat", "backup", "files"]
 backup = ["dep:age", "dep:zstd"]
+files = ["dep:pdf_oxide", "dep:office_oxide"]
 net = ["dep:rustls", "dep:rustls-platform-verifier"]
 postgres = ["net", "dep:postgres", "dep:tokio-postgres-rustls"]
 chat = ["net", "dep:tungstenite"]
@@ -29,6 +30,8 @@ html2text = "0.17"
 jiff.workspace = true
 imap = { version = "3.0.0-alpha.15", default-features = false, optional = true }
 imap-proto = { version = "0.16", optional = true }
+office_oxide = { version = "0.1", optional = true }
+pdf_oxide = { version = "0.3", default-features = false, features = ["legacy-crypto"], optional = true }
 percent-encoding = "2"
 mail-parser = { version = "1", features = ["full_encoding"], optional = true }
 postgres = { version = "0.19", optional = true }
@@ -49,6 +52,7 @@ zstd = { workspace = true, optional = true }
 [dev-dependencies]
 base64 = "0.23"
 fabula-testkit.workspace = true
+office_oxide = "0.1"
 tempfile.workspace = true
 tungstenite = "0.30"
 zstd.workspace = true

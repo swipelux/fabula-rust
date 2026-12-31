@@ -38,6 +38,8 @@ pub struct Request {
     pub form: Vec<(String, String)>,
     /// PATCH instead of POST.
     pub patch: bool,
+    /// The answer is a file: its bytes are wanted, not its text.
+    pub file: bool,
 }
 
 impl Request {
@@ -47,6 +49,11 @@ impl Request {
 
     pub fn post(url: impl Into<String>, body: Value) -> Self {
         Self { url: url.into(), body: Some(body), ..Self::default() }
+    }
+
+    /// Asks for a file, which comes as [`Response::bytes`].
+    pub fn file(url: impl Into<String>) -> Self {
+        Self { file: true, ..Self::get(url) }
     }
 
     pub fn patch(url: impl Into<String>, body: Value) -> Self {
@@ -94,7 +101,7 @@ impl Request {
         }
         let (here, there) = self.toward(answer.header("location")?)?;
         let headers = if here.origin() == there.origin() { self.headers.clone() } else { Vec::new() };
-        Some(Self { headers, ..Self::get(there) })
+        Some(Self { headers, file: self.file, ..Self::get(there) })
     }
 
     /// This address, and the one that `address` means when it is read here.
@@ -119,6 +126,8 @@ pub struct Response {
     pub status: u16,
     headers: Vec<(String, String)>,
     pub text: String,
+    /// Of a file that was asked for. Then there is no text, but for an error's.
+    pub bytes: Vec<u8>,
 }
 
 impl Response {
@@ -246,9 +255,19 @@ impl Http {
         let headers = headers
             .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
             .collect();
-        let text = response.body_mut().with_config().limit(MOST_BYTES).read_to_string();
-        let text = text.map_err(|error| AdapterError::transient(format!("the answer broke off: {error}")))?;
-        Ok(Response { status: response.status().as_u16(), headers, text })
+        let status = response.status().as_u16();
+        let body = response.body_mut().with_config().limit(MOST_BYTES);
+        let broken = |error| AdapterError::transient(format!("the answer broke off: {error}"));
+        if request.file && status == 200 {
+            return Ok(Response {
+                status,
+                headers,
+                text: String::new(),
+                bytes: body.read_to_vec().map_err(broken)?,
+            });
+        }
+        let text = body.read_to_string().map_err(broken)?;
+        Ok(Response { status, headers, text, bytes: Vec::new() })
     }
 }
 
@@ -303,7 +322,7 @@ mod tests {
 
     fn answer(status: u16, headers: &[(&str, String)]) -> Option<AdapterError> {
         let headers = headers.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect();
-        judge(&Response { status, headers, text: String::new() })
+        judge(&Response { status, headers, text: String::new(), bytes: Vec::new() })
     }
 
     #[test]

@@ -13,7 +13,9 @@ use fabula_core::registry::{AdapterKind, SourceSetup};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{ReadBy, first_day, id_from_headers, item, normalize, read_by_schema, sent_with};
+use super::{
+    ReadBy, files_schema, first_day, id_from_headers, item, normalize, read_by_schema, sent_with, yes,
+};
 use crate::sources::google::{self, Google, Users};
 use crate::sources::shape::text_at;
 
@@ -38,6 +40,8 @@ struct Config {
     query: String,
     #[serde(default)]
     read_by: ReadBy,
+    #[serde(default = "yes")]
+    files: bool,
     #[serde(default = "address")]
     url: String,
     token_url: Option<String>,
@@ -66,6 +70,7 @@ impl AdapterKind for Gmail {
                     "since": { "type": "string", "description": "The first day wanted: 2025-01-31. Without it, everything" },
                     "query": { "type": "string", "description": "More words for Gmail's search: -category:promotions" },
                     "read_by": read_by_schema(),
+                    "files": files_schema(),
                     "url": { "type": "string", "default": address() },
                     "token_url": { "type": "string" }, "directory_url": { "type": "string" }
                 }
@@ -280,7 +285,7 @@ impl Round<'_> {
                     }
                     Err(error) => return Err(error),
                 };
-                match item(&bytes, user, self.this.config.read_by) {
+                match item(&bytes, user, self.this.config.read_by, self.this.config.files) {
                     // Each copy is given: it may be read by the one in whose mailbox it lies.
                     Ok(item) => self.out.item(item)?,
                     Err(error) => self.out.failed(ItemFailure { id: Some(id.clone()), error })?,
