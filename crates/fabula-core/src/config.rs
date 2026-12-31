@@ -176,6 +176,11 @@ pub struct When {
     /// One of these stands in the title, as a whole word, in any case.
     #[serde(default)]
     pub title_words: Vec<String>,
+    /// It holds this matter, by its name under `[modules.sorting.matters]`, or any of them: `"*"`.
+    pub matter: Option<String>,
+    /// Nobody has sorted it yet as it is now.
+    #[serde(default)]
+    pub unsorted: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -317,6 +322,10 @@ impl Config {
     /// Whether who may read an item can depend on a label.
     pub fn has_label_rules(&self) -> bool {
         self.visibility.rules.iter().any(|rule| rule.when.label.is_some())
+    }
+
+    pub(crate) fn has_sorting_rules(&self) -> bool {
+        self.visibility.rules.iter().any(|rule| rule.when.unsorted || rule.when.matter.is_some())
     }
 
     pub(crate) fn has_person_rules(&self) -> bool {

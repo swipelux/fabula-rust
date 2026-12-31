@@ -20,6 +20,9 @@ change with a minor version, and it says so here. The database always upgrades i
   is told which there are. `glossary = { gaps = "owners" }` counts what was asked for in vain, in the view `gaps`.
 - **More mails find their company:** where a CRM knows no domain of a company, but one of its contacts has an address at a domain that spells the
   company's name, the domain is the company's. Before, a person had to say so each time.
+- **Sort what is said before anyone reads it** (`sorting`, off by default): a model tells which of the matters you name a conversation holds, such as
+  hiring, pay or a family, and rules say who may read those (`when = { matter = "pay" }`) and who may read what is not sorted yet (`when = { unsorted =
+  true }`). The tool `sort` sets one right. It takes one request for each new talk of the sources you name.
 - **Hand in a document** that no source holds with the tool `add`: it is searched, cited and taken back like what is told.
 - **Whose a talk is, on your word:** the tool `belongs` says which company a talk or a whole channel is of, when nothing in it shows that. It stands
   when the talk is read again, and like every such tie it only holds back. A name or a channel can no longer be joined to two companies, which

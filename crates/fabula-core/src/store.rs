@@ -17,6 +17,7 @@ const KERNEL: &[&str] = &[
     include_str!("schema_3.sql"),
     include_str!("schema_4.sql"),
     include_str!("schema_5.sql"),
+    include_str!("schema_6.sql"),
 ];
 
 /// Everything Fabula holds. What it gives is not filtered: a reader gets a [`crate::Reader`] instead.
