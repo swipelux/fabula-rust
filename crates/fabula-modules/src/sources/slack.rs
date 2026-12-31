@@ -5,16 +5,16 @@ use std::time::Duration;
 
 use fabula_core::http::{Http, Request};
 use fabula_core::protocol::{
-    Adapter, AdapterError, AdapterInfo, Body, Check, Coverage, Document, DocumentKind, ErrorClass, GoneBy,
-    Key, Mode, Out, Party, PartyKind, RawItem, ReadRequest, Readers, SecretSpec, Segment, SegmentRole,
-    Stream, Timestamp,
+    Adapter, AdapterError, AdapterInfo, Body, Check, Coverage, Document, DocumentKind, GoneBy, Key, Mode,
+    Out, Party, PartyKind, RawItem, ReadRequest, Readers, SecretSpec, Segment, SegmentRole, Stream,
+    Timestamp,
 };
 use fabula_core::registry::{AdapterKind, SourceSetup};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::shape::text_at;
-use crate::files::{self, FileText};
+use crate::files::FileText;
 use crate::slack::accepted;
 
 const DAY: i64 = 86_400;
@@ -277,41 +277,11 @@ impl Reader {
     /// Puts what they say with the files of a message and of its replies.
     fn read_files(&self, message: &mut Value) -> Result<(), AdapterError> {
         for file in message["files"].as_array_mut().into_iter().flatten() {
-            if let Some(found) = self.file(file)? {
+            if let Some(found) = crate::slack::file(&self.http, &self.config.url, file)? {
                 file["says"] = json!(found);
             }
         }
         message["replies"].as_array_mut().into_iter().flatten().try_for_each(|reply| self.read_files(reply))
-    }
-
-    fn file(&self, file: &Value) -> Result<Option<FileText>, AdapterError> {
-        let name = text_at(file, "name").unwrap_or_default();
-        let mime = text_at(file, "mimetype").unwrap_or_default();
-        // One that lies elsewhere, such as a link to a drive, has an address where our key must not go.
-        let address = text_at(file, "url_private_download").filter(|address| self.is_slacks(address));
-        let Some((address, ending)) = address.zip(files::ending(&name, &mime)) else { return Ok(None) };
-        let answer = match self.http.send(&Request::file(address)) {
-            Ok(answer) => answer,
-            // One that is closed to us holds up nothing else.
-            Err(error) if matches!(error.class, ErrorClass::Permanent | ErrorClass::Auth) => {
-                return Ok(Some(refused(name)));
-            }
-            Err(error) => return Err(error),
-        };
-        let page = answer.header("content-type").is_some_and(|kind| kind.starts_with("text/html"));
-        if answer.is_missing() || page && !ending.starts_with("htm") {
-            return Ok(Some(refused(name)));
-        }
-        Ok(files::read(&name, &mime, &answer.bytes))
-    }
-
-    fn is_slacks(&self, address: &str) -> bool {
-        let host =
-            |address: &str| Some(address.split_once("://")?.1.split(['/', '?', '#']).next()?.to_lowercase());
-        let there = host(address);
-        there == host(&self.config.url)
-            || address.starts_with("https://")
-                && there.is_some_and(|host| host.ends_with(".slack.com") && !host.contains('@'))
     }
 
     fn day(
@@ -388,10 +358,6 @@ fn named(file: &Value) -> Value {
         kept["says"] = file["says"].clone();
     }
     kept
-}
-
-fn refused(name: String) -> FileText {
-    FileText { name, why: Some("not read: Slack does not give it".into()), parts: Vec::new() }
 }
 
 fn second(message: &Value) -> i64 {

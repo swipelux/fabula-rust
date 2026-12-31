@@ -1,6 +1,8 @@
 // What the page does with words, apart from drawing them. Its tests: `node --test crates/fabula-modules/src/web/words.test.js`.
 
 const ID = /\b(?:item|claim|ent|line|task)_[0-9a-f]{24}\b/;
+/** What an answer may rest on: a page of the web too, which opens there and not here. */
+const CITED = /\b(?:item|claim|ent|line|task|web)_[0-9a-f]{24}\b/;
 
 export const isId = (text) => new RegExp(`^${ID.source}$`).test(text);
 
@@ -70,7 +72,7 @@ export function answered(text, sources) {
     if (!order.includes(id)) order.push(id);
     return { cite: order.indexOf(id) + 1, id };
   };
-  const cut = new RegExp(`\\[?(${ID.source})\\]?|\\*\\*([^*\\n]+)\\*\\*`, "g");
+  const cut = new RegExp(`\\[?(${CITED.source})\\]?|\\*\\*([^*\\n]+)\\*\\*`, "g");
   const parts = (line) => {
     const found = [];
     let from = 0;

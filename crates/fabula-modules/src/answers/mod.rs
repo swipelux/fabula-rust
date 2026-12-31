@@ -1,13 +1,14 @@
 //! Questions asked in Slack, answered there: to one person with that person's rights, to a channel only with what everyone in it
 //! may read. It writes nothing but answers to who asked.
 
+mod follow;
 mod socket;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fabula_core::http::{Http, Request};
 use fabula_core::protocol::AdapterError;
@@ -16,7 +17,8 @@ use fabula_core::{Brain, Config, Error, Manifest, Module, Registry, Result, Setu
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::slack::accepted;
+use self::follow::Followed;
+use crate::slack::{accepted, file};
 use crate::sources::shape::text_at;
 
 const NAME: &str = "slack_answers";
@@ -26,6 +28,8 @@ const AT_ONCE: usize = 4;
 const BEFORE: usize = 10;
 /// A channel with more people is not looked through.
 const MOST_MEMBERS: usize = 500;
+/// Of the files of a talk no more than this goes to the model with a question.
+const MOST_OF_FILES: usize = 60_000;
 /// Slack shows a longer message in pieces.
 const LONGEST: usize = 11_000;
 
@@ -40,6 +44,10 @@ struct Settings {
     /// it, questions are answered in direct messages only.
     #[serde(default)]
     in_channels: Vec<String>,
+    /// For so long after it was named in a thread, a reply there needs not name it again. The app then has to get what is said in its channels:
+    /// without `message.channels` among its events there is nothing to follow.
+    #[serde(default)]
+    follow_hours: u64,
     #[serde(default = "address")]
     url: String,
 }
@@ -77,6 +85,7 @@ impl Module for SlackAnswers {
             bot: api(secret("token", &settings.token)?),
             app: api(secret("app_token", &settings.app_token)?),
             in_channels: settings.in_channels,
+            followed: Followed::new(settings.follow_hours),
             people: Mutex::default(),
         });
         Ok(())
@@ -93,9 +102,10 @@ impl Api {
         accepted(method, self.http.send(&self.request(method, form))?.json()?)
     }
 
-    /// Sent once: a message that was sent twice is worse than one that was not.
+    /// Sent once: a message that was sent twice is worse than one that was not. Slack shows no page beside a link in it, as it would fetch that page.
     fn write(&self, method: &str, form: &[(&str, &str)]) -> Result<Value, AdapterError> {
-        accepted(method, self.http.once(&self.request(method, form))?.json()?)
+        let form = [form, &[("unfurl_links", "false"), ("unfurl_media", "false")]].concat();
+        accepted(method, self.http.once(&self.request(method, &form))?.json()?)
     }
 
     fn request(&self, method: &str, form: &[(&str, &str)]) -> Request {
@@ -137,12 +147,23 @@ struct Question {
     /// The message the thread hangs on, when it was asked in one.
     thread: Option<String>,
     text: String,
+    files: Vec<Value>,
+    /// Whether it was said to us: in a channel, whether it names us.
+    names_us: bool,
+}
+
+impl Question {
+    /// The thread it is in, or begins.
+    fn place(&self) -> &str {
+        self.thread.as_ref().unwrap_or(&self.ts)
+    }
 }
 
 struct Answers {
     bot: Api,
     app: Api,
     in_channels: Vec<String>,
+    followed: Followed,
     /// Who each Slack user is, asked once: a mail address, or none when they are not of this workspace.
     people: Mutex<BTreeMap<String, Option<Person>>>,
 }
@@ -187,6 +208,14 @@ impl Answers {
             // Slack ends each connection after some hours; then it is opened anew.
             socket::listen(&url, stop, up, |event| {
                 let Some(question) = question(event, &me.user) else { return };
+                if question.names_us && !question.direct {
+                    self.followed.named(&question.channel, question.place(), Instant::now());
+                }
+                if !question.names_us
+                    && !self.followed.is(&question.channel, question.place(), Instant::now())
+                {
+                    return;
+                }
                 let key = (question.channel.clone(), question.ts.clone());
                 // Slack sends again what it is not sure we got.
                 if !seen.contains(&key) {
@@ -214,14 +243,24 @@ impl Answers {
     fn answer(&self, brain: &Brain, me: &Me, question: &Question) -> Result<()> {
         let who = match self.may_read(&brain.config, me, question)? {
             Ok(who) => who,
-            Err(why) => return self.tell_only_them(question, why),
+            // Nobody asked us: what we may not answer passes without a word.
+            Err(_) if !question.names_us => return Ok(()),
+            Err(why) => {
+                self.followed.forget(&question.channel, question.place());
+                return self.tell_only_them(question, why);
+            }
         };
-        let place = question.thread.as_ref().unwrap_or(&question.ts);
-        let form =
-            [("channel", question.channel.as_str()), ("thread_ts", place), ("text", "Looking it up …")];
+        if !question.names_us {
+            return self.answer_if_meant(brain, me, question, &who);
+        }
+        let form = [
+            ("channel", question.channel.as_str()),
+            ("thread_ts", question.place()),
+            ("text", "Looking it up …"),
+        ];
         let posted = self.bot.write("chat.postMessage", &form)?;
-        let asked = self.with_what_was_said(me, question);
-        let text = match brain.call(&who, "ask", json!({ "question": asked })) {
+        let asked = self.asked(me, question);
+        let text = match brain.call(&who, "ask", asked) {
             Ok(answer) => written(&answer.result, &answer.notes),
             Err(Error::Refused(why)) => escape(&format!("I could not look that up: {why}")),
             Err(error) => {
@@ -232,6 +271,22 @@ impl Answers {
         let ts = text_at(&posted, "ts").unwrap_or_default();
         let form = [("channel", question.channel.as_str()), ("ts", &ts), ("text", &text)];
         self.bot.write("chat.update", &form)?;
+        Ok(())
+    }
+
+    /// A reply in a thread we follow. It may be meant for somebody else there, and then nobody sees that we read it.
+    fn answer_if_meant(&self, brain: &Brain, me: &Me, question: &Question, who: &Who) -> Result<()> {
+        let mut asked = self.asked(me, question);
+        asked["unnamed"] = json!(true);
+        let answer = brain.call(who, "ask", asked)?;
+        if answer.result["silent"] == true {
+            self.followed.was_silent(&question.channel, question.place());
+            return Ok(());
+        }
+        self.followed.answered(&question.channel, question.place());
+        let text = written(&answer.result, &answer.notes);
+        let form = [("channel", question.channel.as_str()), ("thread_ts", question.place()), ("text", &text)];
+        self.bot.write("chat.postMessage", &form)?;
         Ok(())
     }
 
@@ -294,16 +349,17 @@ impl Answers {
         Ok(person)
     }
 
-    /// The question with what the two said in this thread before: the one who asks, and we. What others wrote there is not ours to
-    /// send to a model. Without the right to read the thread, the question alone.
-    fn with_what_was_said(&self, me: &Me, question: &Question) -> String {
-        let Some(thread) = &question.thread else { return question.text.clone() };
-        let form = [("channel", question.channel.as_str()), ("ts", thread)];
-        let Ok(said) = self.bot.all("conversations.replies", &form, "messages") else {
-            return question.text.clone();
-        };
-        let before = said.iter().filter(|message| message["ts"] != question.ts.as_str());
-        let lines: Vec<String> = before
+    /// The question, with what the two said in this thread before and what the files say that they put there: the one who asks, and we. What others
+    /// wrote there is not ours to send to a model. Without the right to read the thread, the question alone.
+    fn asked(&self, me: &Me, question: &Question) -> Value {
+        let mut said = Vec::new();
+        if let Some(thread) = &question.thread {
+            let form = [("channel", question.channel.as_str()), ("ts", thread)];
+            said = self.bot.all("conversations.replies", &form, "messages").unwrap_or_default();
+            said.retain(|message| message["ts"] != question.ts.as_str());
+        }
+        let lines: Vec<String> = said
+            .iter()
             .filter_map(|message| {
                 let whose = match message["user"].as_str()? {
                     user if user == me.user => "You",
@@ -313,11 +369,36 @@ impl Answers {
                 Some(format!("{whose}: {}", unescape(&text_at(message, "text")?)))
             })
             .collect();
-        let lines = lines[lines.len().saturating_sub(BEFORE)..].join("\n");
-        if lines.is_empty() {
-            return question.text.clone();
+        let mut before = lines[lines.len().saturating_sub(BEFORE)..].join("\n");
+        // The newest first: of what is too much, the oldest is left out.
+        let theirs = said.iter().rev().filter(|message| message["user"] == question.user.as_str());
+        let files = theirs.flat_map(|message| message["files"].as_array().into_iter().flatten());
+        let mut left = MOST_OF_FILES;
+        for one in question.files.iter().chain(files) {
+            before.push_str(&self.says(one, &mut left));
         }
-        format!("What was said before in this talk:\n{lines}\n\nThe question now: {}", question.text)
+        json!({ "question": question.text, "before": before })
+    }
+
+    /// What a file says, as far as there is room for it. One that cannot be read is named, so that nobody takes it for read.
+    fn says(&self, one: &Value, left: &mut usize) -> String {
+        let name = text_at(one, "name").unwrap_or_else(|| "a file".into());
+        let found = file(&self.bot.http, &self.bot.url, one).unwrap_or_else(|error| {
+            tracing::warn!(%error, "a file in Slack could not be read");
+            None
+        });
+        let Some(found) = found.filter(|found| !found.parts.is_empty()) else {
+            return format!(
+                "\n\nThey sent the file \"{name}\", which you cannot read. Say so if it matters."
+            );
+        };
+        let mut text = found.parts.join("\n");
+        let cut = text.len() > *left;
+        text.truncate(text.floor_char_boundary(*left));
+        *left -= text.len();
+        let rest =
+            if cut || found.why.is_some() { " It goes on, and you do not see the rest: say so." } else { "" };
+        format!("\n\nThey sent the file \"{name}\".{rest} It says:\n{text}")
     }
 
     /// Shown to who asked and to nobody else, also in a channel.
@@ -344,19 +425,33 @@ const TOO_MANY: &str =
 const UNKNOWN_READER: &str = "Someone in this channel is not known to me, so I cannot tell what may be said here. Write to me \
                               directly.";
 
-/// What an event asks, if it asks anything: a message to the app, or one that names it.
+/// What an event asks, if it asks anything: a message to the app, one that names it, or a reply in a thread that may go on from an answer.
 fn question(event: &Value, me: &str) -> Option<Question> {
     let direct = event["channel_type"] == "im";
-    let to_us = event["type"] == "app_mention" || (event["type"] == "message" && direct);
+    let is_message = event["type"] == "message";
+    let names_us = event["type"] == "app_mention" || is_message && direct;
     // What a program wrote, an edit, someone who joined: none is a question.
-    let by_a_person = event["bot_id"].is_null() && event["subtype"].is_null() && event["user"] != me;
-    if !to_us || !by_a_person {
+    let subtype = event["subtype"].as_str();
+    let by_a_person = event["bot_id"].is_null()
+        && matches!(subtype, None | Some("file_share" | "thread_broadcast"))
+        && event["user"] != me;
+    if !(names_us || is_message) || !by_a_person {
         return None;
     }
-    let text = unescape(&text_at(event, "text")?.replace(&format!("<@{me}>"), " "));
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let written = text_at(event, "text").unwrap_or_default();
     let ts = text_at(event, "ts")?;
     let thread = text_at(event, "thread_ts").filter(|thread| *thread != ts);
+    // One that names us comes a second time, as that. One that opens with somebody's name is for them.
+    let is_for_another = written.contains(&format!("<@{me}")) || written.trim_start().starts_with("<@");
+    if !names_us && (thread.is_none() || is_for_another) {
+        return None;
+    }
+    let text = unescape(&written.replace(&format!("<@{me}>"), " "));
+    let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let files = event["files"].as_array().cloned().unwrap_or_default();
+    if text.is_empty() && names_us && !files.is_empty() {
+        "What does this file say?".clone_into(&mut text);
+    }
     Some(Question {
         channel: text_at(event, "channel")?,
         direct,
@@ -364,6 +459,8 @@ fn question(event: &Value, me: &str) -> Option<Question> {
         ts,
         thread,
         text,
+        files,
+        names_us,
     })
     .filter(|question| !question.text.is_empty())
 }
@@ -429,9 +526,16 @@ mod tests {
             json!({ "user": "UME" }),
             json!({ "channel_type": "channel" }),
             json!({ "text": "<@UME>" }),
+            json!({ "channel_type": "channel", "thread_ts": "1.0" }),
+            json!({ "channel_type": "channel", "thread_ts": "1.0", "text": "<@UBEN> and when?" }),
         ] {
             assert_eq!(event(no.clone()), None, "{no}");
         }
+        let reply =
+            event(json!({ "channel_type": "channel", "thread_ts": "1.0", "text": "and when?" })).unwrap();
+        assert!(!reply.names_us && !reply.direct);
+        let file = json!({ "subtype": "file_share", "text": "", "files": [{ "name": "terms.pdf" }] });
+        assert_eq!(event(file).unwrap().text, "What does this file say?");
     }
 
     #[test]

@@ -5,6 +5,11 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **Questions, wherever they are asked:** a person says once how they want to be answered (the tool `prefer`), and it holds for them alone. With
+  `[modules.ask.web]` a question may be answered from public pages too; the program lets out only words of the question and of the web itself.
+- **Answers in Slack** read the files that come with a question, and go on in a thread without being named again (`follow_hours`).
+- **An address that nothing gave is taken out of an answer,** and Slack shows no page beside a link in one. Either could have carried out what a model
+  had read, had a mail told it to.
 - A step that is new, such as reading, passes over at once what is not for it. Beside many records the talks it is for came late.
 - **Opening a company is quicker** where many records name it, such as its payments: its stages and its people are looked up by what it took part in.
 - A stream of the `sql` adapter can take its query from a file (`query_file`), and Postgres stops a query after a minute (`most_seconds`).
