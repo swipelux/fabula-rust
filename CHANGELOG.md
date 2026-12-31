@@ -7,6 +7,7 @@ change with a minor version, and it says so here. The database always upgrades i
 
 - A stream of the `sql` adapter can take its query from a file (`query_file`), and Postgres stops a query after a minute (`most_seconds`).
 - A stage can ask for words in a record's title (`titled`, `not_titled`): a signed agreement, and not every paper that was signed.
+  One that ends a climb can say which stage brings a company back (`back_at`), and that it holds for as long as the record says so (`now`).
 - **Search finds more of what you mean.** Each talk takes one place, with its best passage and how many more fit (`more_in_it`): a thread of mails, a
   day in a channel, a call. What a mail only copies from the one before counts after what was said. A word that stands in very many texts, such as
   `our`, is not asked for when there are others. Filters are applied before the best are chosen, and `entity` also takes what a company is only

@@ -95,7 +95,11 @@ id = "lost"
 title = "Lost"
 ends = true                                                    # off the ladder, until they climb again
 when = [{ source = "crm", field = "stage", is = ["lost"] }]
+back_at = "agreed"                                             # the lowest stage that brings them back; without it any does
 ```
+
+`now = true` on a stage that ends something is for a field that says how it is now and not since when, such as "left us" on the company's record: it
+holds for as long as the record says so, whatever came before or after.
 
 Where many records fit and only some of them mean it, ask for words in the title: `{ source = "papers", field = "status", is = ["completed"], titled =
 ["master services agreement", "msa"], not_titled = ["amendment"] }`. They are whole words, however they are written: `Lake_MSA-v2.pdf` has `msa`.

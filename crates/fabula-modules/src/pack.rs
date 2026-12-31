@@ -125,6 +125,13 @@ pub struct Stage {
     /// It takes a company off the ladder: lost, closed. It counts until the company climbs again.
     #[serde(default)]
     pub ends: bool,
+    /// Of one that ends: the lowest stage that brings a company back. Without it any does, a first letter too.
+    #[serde(default)]
+    pub back_at: Option<String>,
+    /// Of one that ends: it holds for as long as something shows it, whatever came before or after. For a field that says how it is now, and not
+    /// since when.
+    #[serde(default)]
+    pub now: bool,
 }
 
 /// What shows that a stage was reached.
