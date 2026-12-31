@@ -27,6 +27,7 @@ mod snapshot;
 mod stages;
 mod statements;
 mod tasks;
+mod waiting;
 mod web;
 
 use fabula_core::Module;
@@ -40,6 +41,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(lookup::Lookup),
         Box::new(search::Search),
         Box::new(meetings::Meetings),
+        Box::new(waiting::Waiting),
         Box::new(statements::Statements),
         Box::new(tasks::Tasks),
         Box::new(reading::Reading),

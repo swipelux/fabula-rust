@@ -96,6 +96,13 @@ fn world(hidden: bool) -> Bench {
     }
     bench.brain.collect("cal", false, false, &Stop::default()).unwrap();
     bench.call("board", "secret", "Vic: We want to buy Acme now.");
+    // One that waits for an answer, which goes by the clock of the machine.
+    let party =
+        |email: &str, role: &str| json!({ "keys": [{ "kind": "email", "value": email }], "role": role });
+    let mail = json!({ "kind": "conversation", "channel": "mail", "title": "An offer", "at": jiff::Timestamp::now().to_string(),
+                       "parties": [party("vic@fund.test", "author"), party("ann@acme.test", "to")],
+                       "segments": [{ "speaker": 0, "text": "What do you say?" }] });
+    fs::write(bench.folder.path().join("board/offer.json"), mail.to_string()).unwrap();
     bench.take();
     let fund = bench.fund();
     bench

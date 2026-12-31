@@ -5,10 +5,17 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **Who waits for an answer** (`waiting`, on by default): they for ours, or we for theirs, by mail and in messages. A thread of mails is one talk,
+  thanks and a no ask for nothing, and whoever of ours has spoken with the company since, in a call or elsewhere, has answered. The tool
+  `waiting`, the view `waits`, and a line where a company is opened. No model is asked. `channels`, `most_days` and `closing` (words that end a
+  talk in your language) are yours to set. First letters of people nobody of ours ever answered stand apart.
 - **What became of promises and refusals** (`outcomes = true`, off unless you turn it on): a question of a pack says how its answers can end
   (`[questions.ends]`: kept, lifted, answered), and later talks with the same company are read for it. The tool `matters` lists what is open and
   what ended, with the words that show it; `settle` sets one right. A page no longer tells of what was kept. The pack `base` has it for next steps
   and open questions. It takes about one request for each new talk with a company that has something open.
+
+## 0.3.1
+
 - **Fixed: every start took long** when many talks name a company, as on LinkedIn, beside a large CRM; each question on the command line starts the
   program, so each took that long. Since 0.3.0.
 

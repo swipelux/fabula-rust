@@ -239,6 +239,7 @@ reading = { packs = ["sales"], model = "reader" }
 | `lookup` | The tools `about`, `find`, `companies`, `open` and `query` | on |
 | `search` | Passages, word search in 17 languages, the tool `search` | on |
 | `meetings` | Which recorded call took place for which meeting of a calendar | on |
+| `waiting` | Who waits for an answer, they for ours or we for theirs, by mail and in messages | on |
 | `labels` | Labels on people and companies, from a list or a record's field | on |
 | `statements` | `tell`, `correct` and `retract`: decisions, lessons and corrections with their author | on |
 | `tasks` | Tasks that people and agents claim, hand over and finish; in step with GitHub issues if you like | off |
@@ -256,7 +257,7 @@ reading = { packs = ["sales"], model = "reader" }
 
 ## What is worked out as it is read
 
-Stages, conflicts and meetings are views and not tables. Nothing computes them ahead, so there is no job that can be late, two
+Stages, conflicts, meetings and who waits for whom are views and not tables. Nothing computes them ahead, so there is no job that can be late, two
 readers get two answers from the same words, and a call that is taken back takes the stage it showed with it.
 
 A **snapshot** is the exception, as last week is over: it is written down once, for one audience, from what that audience could see
