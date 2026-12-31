@@ -83,7 +83,11 @@ pub fn ending(name: &str, mime: &str) -> Option<&'static str> {
 
 /// The text of a file. None when it is of a kind that has none.
 pub fn read(name: &str, mime: &str, data: &[u8]) -> Option<FileText> {
-    let ending = ending(name, mime)?;
+    ending(name, mime).map(|ending| read_as(name, ending, data))
+}
+
+/// The text of a file of a known kind, whatever its name says.
+pub fn read_as(name: &str, ending: &str, data: &[u8]) -> FileText {
     let found = if data.len() > MOST_BYTES {
         Err("not read: it is larger than 25 MB".to_owned())
     } else {
@@ -93,13 +97,13 @@ pub fn read(name: &str, mime: &str, data: &[u8]) -> Option<FileText> {
         }
     };
     let name = name.trim().to_owned();
-    Some(match found {
+    match found {
         Ok(parts) if parts.is_empty() => {
             FileText { name, why: Some("it has no text: a picture or a scan".into()), parts }
         }
         Ok(parts) => shortened(name, parts),
         Err(why) => FileText { name, parts: Vec::new(), why: Some(why) },
-    })
+    }
 }
 
 fn shortened(name: String, parts: Vec<String>) -> FileText {

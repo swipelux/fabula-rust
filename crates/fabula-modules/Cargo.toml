@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-default = ["postgres", "anthropic", "mail", "calendar", "chat", "backup", "files"]
+default = ["postgres", "anthropic", "mail", "calendar", "chat", "backup", "files", "jwt"]
 backup = ["dep:age", "dep:zstd"]
 files = ["dep:pdf_oxide", "dep:office_oxide"]
 net = ["dep:rustls", "dep:rustls-platform-verifier"]
@@ -17,7 +17,8 @@ postgres = ["net", "dep:postgres", "dep:tokio-postgres-rustls"]
 chat = ["net", "dep:tungstenite"]
 mail = ["google", "net", "dep:imap", "dep:imap-proto", "dep:mail-parser"]
 calendar = ["google", "dep:rrule"]
-google = ["dep:base64", "dep:aws-lc-rs"]
+google = ["jwt", "dep:base64"]
+jwt = ["dep:base64", "dep:aws-lc-rs"]
 anthropic = ["dep:anthropic", "dep:tokio"]
 
 [dependencies]

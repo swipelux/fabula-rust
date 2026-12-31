@@ -5,6 +5,9 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **DocuSign** can be read: each envelope with who signs, how far it is, and the text of its papers.
+- **A recipe can sign in** (`sign_in`: a token for a client's secret, or for a paper signed with a private key), ask for more about each of a list
+  in an item (`more.each`), and turn a file into text (`more.file`). A source can ask a recipe's list for less (`query`).
 - **What files say:** the text of PDF, Word, Excel, PowerPoint and plain files is searched and shown with the mail or the message they came with
   (Slack: `files = true`), and `folder` reads them too. No picture is read. Each file is read by a program of its own, with no key and with a
   limit of time and memory. New mails have it from now on; `files = false` turns it off. See
