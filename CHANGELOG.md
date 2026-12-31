@@ -3,6 +3,11 @@
 What a new version changes for whoever runs it. The format of versions is [semantic](https://semver.org); before 1.0 the config may
 change with a minor version, and it says so here. The database always upgrades itself.
 
+## 0.3.1
+
+- **Fixed: every start took long** when many talks name a company, as on LinkedIn, beside a large CRM; each question on the command line starts the
+  program, so each took that long. Since 0.3.0.
+
 ## 0.3.0
 
 - **A talk that gives a company by its name alone finds it:** a profile on LinkedIn that says "Lake Pay" counts as a talk with the one company
