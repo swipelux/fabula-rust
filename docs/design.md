@@ -187,7 +187,8 @@ it came with, and the canonical entity is worked out from the links. So undoing 
 happened since.
 
 **What joins two records is one item that gives both keys as one party's.** An address does not: a contact in the CRM may be an adviser
-with an address elsewhere. Only when no domain of a company is known is the domain of its people proposed, and a person decides.
+with an address elsewhere. Only when no domain of a company is known is the domain of its people proposed. It is joined when it spells the
+company's name, as `lakepay.io` does of Lake Pay: two things show it then, each on its own. Else a person decides.
 Nor does a page at a place where many have one: Facebook, Yelp, a shop at a marketplace. Add others to `company.shared_domains`.
 
 **A company that an item gives by its name alone,** as a profile on LinkedIn does, is a record of its own: `name:lake pay`, without the
@@ -243,7 +244,7 @@ reading = { packs = ["sales"], model = "reader" }
 | `brief` | What to know now, for all of us or for one: who waits, what is due, what moved, and the next call with what to know before it | on |
 | `waiting` | Who waits for an answer, they for ours or we for theirs, by mail and in messages | on |
 | `labels` | Labels on people and companies, from a list or a record's field | on |
-| `statements` | `tell`, `correct`, `belongs` and `retract`: decisions, lessons and corrections with their author, and whose a talk is | on |
+| `statements` | `tell`, `add`, `correct`, `belongs` and `retract`: decisions, lessons and corrections with their author, and whose a talk is | on |
 | `tasks` | Tasks that people and agents claim, hand over and finish, and next steps with a company: with an owner, a day and what makes them done; in step with GitHub issues if you like | off |
 | `reading` | Claims a model reads by your packs' questions, each with a quote that code found | off, needs a model |
 | `outcomes` | What became of promises, refusals and open questions, read from later talks, each with the words that show it | off, needs `reading` |

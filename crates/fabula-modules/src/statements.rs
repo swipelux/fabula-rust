@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use crate::brief::rows;
 
 const LONGEST: usize = 2_000;
+/// Of a document that somebody hands in.
+const LONGEST_DOCUMENT: usize = 60_000;
 
 pub struct Statements;
 
@@ -43,6 +45,22 @@ impl Module for Statements {
                     "audience": audience.clone()
                 } }),
                 tell,
+            )
+            .that_writes(),
+        );
+        registry.tool(
+            Tool::new(
+                "add",
+                "Hands in a document that no source holds, word for word: a research note, a comparison of suppliers, what was said in a meeting \
+                 elsewhere. It is searched and opened like any other. For a sentence or two take `tell`.",
+                json!({ "type": "object", "additionalProperties": false, "required": ["title", "text"], "properties": {
+                    "title": { "type": "string", "maxLength": 200 },
+                    "text": { "type": "string", "maxLength": LONGEST_DOCUMENT, "description": "Markdown or plain text" },
+                    "link": { "type": "string", "description": "Where it came from: an https address" },
+                    "about": { "type": "array", "items": { "type": "string" }, "description": "Ids of what it is about: companies, items" },
+                    "audience": audience.clone()
+                } }),
+                add,
             )
             .that_writes(),
         );
@@ -79,7 +97,7 @@ impl Module for Statements {
         registry.tool(
             Tool::new(
                 "retract",
-                "Takes back something you told or corrected, or a task you added. A person may also take back what an agent wrote.",
+                "Takes back something you told, handed in or corrected, or a task you added. A person may also take back what an agent wrote.",
                 json!({ "type": "object", "additionalProperties": false, "required": ["id", "why"], "properties": {
                     "id": { "type": "string", "description": "The id of the claim or the task" }, "why": { "type": "string" }
                 } }),
@@ -196,7 +214,52 @@ fn tell(asking: &Asking<'_>, ask: Tell) -> Result<Answer> {
         by: asking.who.name.clone(),
         evidence: about.evidence,
     };
-    keep(asking, claim, (&ask.about, &about.entities), &ask.text, &ask.audience, |_, _| Ok(()))
+    keep(asking, claim, (&ask.about, &about.entities), &Words::note(&ask.text), &ask.audience, |_, _| Ok(()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Add {
+    title: String,
+    text: String,
+    link: Option<String>,
+    #[serde(default)]
+    about: Vec<String>,
+    #[serde(default = "everyone")]
+    audience: String,
+}
+
+fn add(asking: &Asking<'_>, ask: Add) -> Result<Answer> {
+    let title = ask.title.trim();
+    if title.is_empty() || title.chars().count() > 200 {
+        return Err(Error::refused("give it a title of at most 200 characters"));
+    }
+    if let Some(link) =
+        ask.link.as_ref().filter(|link| !link.starts_with("https://") && !link.starts_with("http://"))
+    {
+        return Err(Error::refused(format!(
+            "`link` is an address that begins with https://, and not `{link}`"
+        )));
+    }
+    let about = About::gather(asking, &ask.about)?;
+    let claim = Claim {
+        kind: ClaimKind::Decided,
+        topic: "document".into(),
+        entity: about.entity,
+        value: json!(title),
+        side: None,
+        at: Some(asking.brain.store.clock.stamp()),
+        by: asking.who.name.clone(),
+        evidence: about.evidence,
+    };
+    let words = Words {
+        title: title.to_owned(),
+        text: &ask.text,
+        channel: "doc",
+        link: ask.link,
+        most: LONGEST_DOCUMENT,
+    };
+    keep(asking, claim, (&ask.about, &about.entities), &words, &ask.audience, |_, _| Ok(()))
 }
 
 fn correct(asking: &Asking<'_>, ask: Correct) -> Result<Answer> {
@@ -220,7 +283,7 @@ fn correct(asking: &Asking<'_>, ask: Correct) -> Result<Answer> {
         evidence: about.evidence,
     };
     let cited = std::slice::from_ref(&ask.entity);
-    keep(asking, claim, (cited, &about.entities), &text, &ask.audience, |_, _| Ok(()))
+    keep(asking, claim, (cited, &about.entities), &Words::note(&text), &ask.audience, |_, _| Ok(()))
 }
 
 /// What a person says of something another module keeps.
@@ -252,7 +315,7 @@ pub(crate) fn say(
         by: asking.who.name.clone(),
         evidence: gathered.evidence,
     };
-    keep(asking, claim, (&cited, &gathered.entities), &word.text, audience, then)
+    keep(asking, claim, (&cited, &gathered.entities), &Words::note(&word.text), audience, then)
 }
 
 /// What a statement is about, as the caller may see it.
@@ -291,18 +354,39 @@ fn whole(asking: &Asking<'_>, item: &str) -> Result<Evidence> {
     Ok(Evidence { item: item.to_owned(), rev, quote: None })
 }
 
+/// What somebody says, as the item that is kept of it.
+struct Words<'a> {
+    title: String,
+    text: &'a str,
+    channel: &'a str,
+    link: Option<String>,
+    most: usize,
+}
+
+impl<'a> Words<'a> {
+    fn note(text: &'a str) -> Self {
+        Self {
+            title: text.trim().chars().take(80).collect(),
+            text,
+            channel: "note",
+            link: None,
+            most: LONGEST,
+        }
+    }
+}
+
 /// Keeps the words as an item and the claim that rests on it, in one transaction.
 fn keep(
     asking: &Asking<'_>,
     mut claim: Claim,
     (cited, entities): (&[String], &[String]),
-    text: &str,
+    words: &Words<'_>,
     audience: &str,
     then: impl FnOnce(&Transaction<'_>, &str) -> Result<()>,
 ) -> Result<Answer> {
-    let text = text.trim();
-    if text.is_empty() || text.chars().count() > LONGEST {
-        return Err(Error::refused(format!("the text must have 1 to {LONGEST} characters")));
+    let text = words.text.trim();
+    if text.is_empty() || text.chars().count() > words.most {
+        return Err(Error::refused(format!("the text must have 1 to {} characters", words.most)));
     }
     let (config, store) = (&asking.brain.config, &asking.brain.store);
     if !asking.who.is_in(config, audience) {
@@ -312,8 +396,9 @@ fn keep(
     asking.all_may_open(audience, cited)?;
     let keys = asking.who.email.iter().map(Key::email).collect();
     let document = Document {
-        channel: "note".into(),
-        title: Some(text.chars().take(80).collect()),
+        channel: words.channel.into(),
+        title: Some(words.title.clone()),
+        url: words.link.clone(),
         at: Some(store.clock.now()),
         parties: vec![Party {
             name: Some(asking.who.name.clone()),

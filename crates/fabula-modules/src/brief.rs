@@ -143,6 +143,16 @@ fn ours(asking: &Asking<'_>, shown: &Shown, given: &[&dyn ToSql], most: usize) -
         Ok(found) => found,
         Err(error) => return Ok(Some(json!({ "wrong_in_the_pack": error.to_string() }))),
     };
+    // A list that SQL put into a column comes as JSON in a text.
+    for value in found.iter_mut().filter_map(Value::as_object_mut).flat_map(Map::values_mut) {
+        let list = value
+            .as_str()
+            .filter(|text| text.starts_with(['[', '{']))
+            .and_then(|text| serde_json::from_str(text).ok());
+        if let Some(list) = list {
+            *value = list;
+        }
+    }
     if shown.one {
         return Ok(found.pop());
     }

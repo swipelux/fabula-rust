@@ -265,3 +265,82 @@ fn a_record_that_is_gone_or_whose_source_was_taken_out_names_nobody() {
         .restart(|config| config.replace("[sources.old]\nadapter = 'script'\naudience = 'everyone'\n", ""));
     assert_eq!(held_of(&bench, "lake.test"), ["Hello", "Lake"]);
 }
+
+/// A CRM's company without a domain, and a contact of it with an address.
+fn contact(company: &str, called: Option<&str>, email: Option<&str>) -> Document {
+    let organisation =
+        Some(Organisation { name: called.map(Into::into), keys: vec![Key::new("crm_company", company)] });
+    let party = Party {
+        name: email.map(Into::into),
+        keys: email.map(Key::email).into_iter().collect(),
+        organisation,
+        ..Party::default()
+    };
+    Document {
+        kind: DocumentKind::Record,
+        channel: "crm".into(),
+        title: Some(format!("{company} {email:?}")),
+        parties: vec![party],
+        ..Document::default()
+    }
+}
+
+#[test]
+fn a_domain_that_its_people_write_from_and_that_spells_its_name_is_the_companys() {
+    for (called, address, theirs) in [
+        ("Lake Pay, Inc.", "vic@lakepay.test", true),
+        ("Lake Pay", "vic@lake-pay.test", true),
+        ("Lake.test", "vic@lake.test", true),
+        ("Lake Pay", "vic@adviser.test", false),
+        ("Lak", "vic@lak.test", false),
+    ] {
+        // Whichever of the two comes first.
+        for first in [true, false] {
+            let bench = bench();
+            let crm = bench.source("crm");
+            crm.put(if first { "a" } else { "b" }, contact("7", Some(called), None));
+            bench.take("crm");
+            crm.put("c", contact("7", None, Some(address)));
+            if !first {
+                crm.put("b", contact("7", Some(called), None));
+            }
+            bench.take("crm");
+            bench.source("chat").put(
+                "m",
+                mail(
+                    "Hello",
+                    person("Kim", &address.replace("vic", "kim")),
+                    person("Ben", "ben@acme.test"),
+                    "Hi.",
+                ),
+            );
+            bench.take("chat");
+            let sql = "select count(*) as n from items i join entity_items s on s.item_id = i.id
+                       where i.title = 'Hello' and s.entity_id in (select entity_id from entity_names where kind = 'crm_company')";
+            assert_eq!(bench.ask("ann", sql)[0]["n"], i32::from(theirs), "{called} {address} {first}");
+        }
+    }
+}
+
+#[test]
+fn what_an_older_version_only_proposed_is_looked_at_once() {
+    let bench = bench();
+    bench
+        .source("crm")
+        .put("a", contact("7", Some("Lake Pay"), None))
+        .put("c", contact("7", None, Some("vic@lakepay.test")));
+    bench.take("crm");
+    let joined = "select count(*) from entity_link where state = 'joined' and rule = 'its people have addresses at a domain that spells its name'";
+    assert_eq!(bench.count(joined), 1);
+    let as_before = "update entity_link set state = 'proposed', rule = 'someone of the one has an address of the other' where rule like 'its people%'";
+    bench.brain.store.write(|tx| Ok(tx.execute(as_before, [])?)).unwrap();
+    let bench = bench.restart(ToOwned::to_owned);
+    assert_eq!(bench.count(joined), 0, "not at each start");
+    bench
+        .brain
+        .store
+        .write(|tx| Ok(tx.execute("delete from meta where key = 'domains_spelled'", [])?))
+        .unwrap();
+    let bench = bench.restart(ToOwned::to_owned);
+    assert_eq!(bench.count(joined), 1);
+}

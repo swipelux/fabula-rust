@@ -583,6 +583,7 @@ fn organisation_of(
         for domain in domains.filter(|domain| !known.contains(domain)) {
             propose_domain(tx, config, clock, company, &domain, item)?;
         }
+        join_spelled(tx, config, clock, company)?;
     }
     Ok(found)
 }
@@ -590,7 +591,7 @@ fn organisation_of(
 /// Why a company and a domain may be one: so far only an address of someone of that company says it.
 const BY_ADDRESS: &str = "someone of the one has an address of the other";
 
-/// Of a company that no domain is known of, the domain of its people is likely its own. Only a person can say so.
+/// Of a company that no domain is known of, the domain of its people is likely its own. A person can say so, or the domain itself does.
 fn propose_domain(
     tx: &Transaction<'_>,
     config: &Config,
@@ -617,6 +618,75 @@ fn propose_domain(
         audience::decide_for_entity(tx, config, clock, company)?;
     }
     Ok(())
+}
+
+/// Why a company and a domain are one, though no record gives the company that domain.
+const SPELLED: &str = "its people have addresses at a domain that spells its name";
+/// A shorter name is spelled by chance.
+const LEAST_SPELLED: usize = 4;
+
+/// Whether a domain is a company's name written in one word: `lakepay.io` or `lake-pay.com` of Lake Pay, Inc.
+fn spells(name: &str, domain: &str) -> bool {
+    let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let name = plain(&names::tidy(name));
+    let host = domain.split('.').next().unwrap_or_default();
+    name.chars().count() >= LEAST_SPELLED && (name == plain(host) || name == plain(domain))
+}
+
+/// Joins a company with the domain that its people write from, when that spells the company's name in a record. Two things show it then, each on its
+/// own, and nobody has to say so.
+fn join_spelled(tx: &Transaction<'_>, config: &Config, clock: &Clock, company: &str) -> Result<()> {
+    let known = serde_json::to_string(&cluster(tx, company)?)?;
+    let proposed = {
+        let mut statement = tx.prepare_cached(
+            "select k.entity_id, k.value, l.item_id from entity_link l
+             join entity_key k on k.entity_id = case when l.a in (select value from json_each(?1)) then l.b else l.a end and k.kind = 'domain'
+             where l.state = 'proposed' and l.rule = ?2
+                 and (l.a in (select value from json_each(?1)) or l.b in (select value from json_each(?1))) order by k.value",
+        )?;
+        let rows =
+            statement.query_map([&known, BY_ADDRESS], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        rows.collect::<rusqlite::Result<Vec<(String, String, Option<String>)>>>()?
+    };
+    if proposed.is_empty() {
+        return Ok(());
+    }
+    let called = {
+        let mut statement = tx.prepare_cached(
+            "select distinct s.name from entity_seen s join document d on d.item_id = s.item_id
+             where s.entity_id in (select value from json_each(?1)) and s.name <> '' and d.kind = 'record'",
+        )?;
+        let rows = statement.query_map([&known], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<Vec<String>>>()?
+    };
+    let own = proposed.into_iter().find(|(_, domain, _)| called.iter().any(|name| spells(name, domain)));
+    let Some((other, _, item)) = own else { return Ok(()) };
+    let link = Link { rule: SPELLED, by: "fabula", item: item.as_deref() };
+    if join(tx, config, clock, company, &other, &link)? {
+        domain_is_known(tx, config, clock, company)
+    } else {
+        Ok(())
+    }
+}
+
+/// Looks once at the companies whose domain an older version only proposed.
+pub(crate) fn join_all_spelled(tx: &Transaction<'_>, config: &Config, clock: &Clock) -> Result<()> {
+    const DONE: &str = "domains_spelled";
+    if store::get(tx, DONE)?.is_some() {
+        return Ok(());
+    }
+    let companies = {
+        let mut statement = tx.prepare(
+            "select distinct e.id from entity_link l join entity e on e.id in (l.a, l.b)
+             where l.state = 'proposed' and l.rule = ?1 and not exists (select 1 from entity_key k where k.entity_id = e.id and k.kind = 'domain')",
+        )?;
+        let rows = statement.query_map([BY_ADDRESS], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<Vec<String>>>()?
+    };
+    for company in &companies {
+        join_spelled(tx, config, clock, company)?;
+    }
+    store::set(tx, DONE, "1")
 }
 
 /// Drops what was proposed by an address for a company whose own domain is known now.

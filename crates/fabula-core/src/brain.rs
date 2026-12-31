@@ -92,6 +92,7 @@ impl Brain {
         brain.engine().sync()?;
         brain.store.write(|tx| audience::sync(tx, &brain.config, &brain.store.clock))?;
         brain.store.write(|tx| names::settle_all(tx, &brain.config, &brain.store.clock))?;
+        brain.store.write(|tx| crate::identity::join_all_spelled(tx, &brain.config, &brain.store.clock))?;
         collect::hold_removed(&brain.store, &brain.config)?;
         // A program is asked when it is started to read.
         for name in brain.config.sources.keys().filter(|name| !brain.workshop.is_program(name)) {
