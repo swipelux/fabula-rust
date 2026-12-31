@@ -5,6 +5,7 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- A step that is new, such as reading, passes over at once what is not for it. Beside many records the talks it is for came late.
 - **Opening a company is quicker** where many records name it, such as its payments: its stages and its people are looked up by what it took part in.
 - A stream of the `sql` adapter can take its query from a file (`query_file`), and Postgres stops a query after a minute (`most_seconds`).
 - A stage can ask for words in a record's title (`titled`, `not_titled`): a signed agreement, and not every paper that was signed.

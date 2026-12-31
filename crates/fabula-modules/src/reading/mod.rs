@@ -126,10 +126,10 @@ struct Outcome {
 }
 
 impl Read {
-    fn asked(&self, item: &Item) -> Vec<&Question> {
+    fn asked(&self, kind: &str, channel: &str) -> Vec<&Question> {
         let fits = |question: &&Question| match question.channels.as_slice() {
-            [] => item.kind == "conversation",
-            channels => channels.contains(&item.channel),
+            [] => kind == "conversation",
+            channels => channels.iter().any(|one| one == channel),
         };
         self.questions.iter().filter(fits).collect()
     }
@@ -313,11 +313,22 @@ impl Step for Read {
     }
 
     fn passes_over(&self) -> String {
-        format!("{} {}", self.model.may_read().join(" "), self.settings.answered_only.join(" "))
+        let channels: Vec<String> =
+            self.questions.iter().map(|question| question.channels.join(",")).collect();
+        format!(
+            "{} {} {}",
+            self.model.may_read().join(" "),
+            self.settings.answered_only.join(" "),
+            channels.join(" ")
+        )
     }
 
     fn on_change(&self) -> OnChange {
         self.settings.on_change
+    }
+
+    fn concerns(&self, _: &str, kind: &str, channel: &str) -> bool {
+        !self.asked(kind, channel).is_empty()
     }
 
     fn run(&self, store: &Store, item: &ItemRef) -> Result<Done> {
@@ -331,7 +342,7 @@ impl Step for Read {
                 subject(db, &item.id)?,
             ))
         })?;
-        let asked = self.asked(&about);
+        let asked = self.asked(&about.kind, &about.channel);
         if asked.is_empty() {
             return Ok(Done::Skip("no question is for this kind of text".into()));
         }

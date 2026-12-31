@@ -298,6 +298,33 @@ fn a_text_is_read_once_and_again_when_a_question_changes() {
 }
 
 #[test]
+fn what_no_question_is_for_is_passed_over_at_the_start_until_one_is() {
+    let bench = Bench::new("");
+    for channel in ["crm", "shop"] {
+        let record = json!({ "kind": "record", "channel": channel, "title": channel });
+        fs::write(bench.folder.path().join(format!("calls/{channel}.json")), record.to_string()).unwrap();
+    }
+    bench.call("calls", "intro", "Vic: We need a big telescope.");
+    bench.take();
+    let waiting = |bench: &Bench| -> Vec<String> {
+        let sql = "select d.title from step_state s join document d on d.item_id = s.item_id where s.step = 'read' and s.state = 'waiting' order by 1";
+        bench
+            .brain
+            .store
+            .read(|db| Ok(db.prepare(sql)?.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?))
+            .unwrap()
+    };
+    let bench = bench.restart(READ);
+    assert_eq!(waiting(&bench), ["intro"]);
+    fs::create_dir_all(bench.folder.path().join("packs/base")).unwrap();
+    let question = "[[questions]]\nid = 'size'\nask = 'How big are they?'\nchannels = ['crm']";
+    fs::write(bench.folder.path().join("packs/base/a.toml"), question).unwrap();
+    let bench = bench.restart(READ);
+    assert!(waiting(&bench).contains(&"crm".to_owned()), "{:?}", waiting(&bench));
+    assert!(!waiting(&bench).contains(&"shop".to_owned()));
+}
+
+#[test]
 fn an_answer_that_is_cut_or_broken_is_a_failure_not_silence() {
     let bench = Bench::new(READ);
     bench.call("calls", "intro", "Vic: We need a big telescope.");

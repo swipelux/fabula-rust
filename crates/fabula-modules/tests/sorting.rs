@@ -185,3 +185,32 @@ fn a_config_that_would_keep_nothing_back_is_a_mistake() {
         assert!(said.contains(why), "{why}: {said}");
     }
 }
+
+/// Beside a hundred thousand records a few hundred talks would else wait for hours.
+#[test]
+fn a_new_step_passes_over_at_once_what_is_not_for_it() {
+    let bench = Bench::new("");
+    bench.call("calls", "Terms", "Vic Reed: Our terms.");
+    bench.call("board", "Sale", "Vic Reed: We want to buy.");
+    let record = json!({ "kind": "record", "channel": "crm", "title": "Fund" });
+    fs::write(bench.folder.path().join("calls/fund.json"), record.to_string()).unwrap();
+    bench.take();
+    let bench = bench.restart(RULES);
+    let state = |title: &str| -> (String, Option<String>) {
+        let sql = "select s.state, s.why from step_state s join document d on d.item_id = s.item_id where s.step = 'sort' and d.title = ?1";
+        bench
+            .brain
+            .store
+            .read(|db| Ok(db.query_row(sql, [title], |row| Ok((row.get(0)?, row.get(1)?)))?))
+            .unwrap()
+    };
+    assert_eq!(
+        state("Sale"),
+        ("skipped".into(), Some("it has nothing to do with these".into())),
+        "before any work was done"
+    );
+    assert_eq!(state("Terms").0, "waiting");
+    sorts(&bench);
+    bench.brain.work(&Stop::default()).unwrap();
+    assert_eq!(titles(&bench, "ben"), ["Fund", "Terms"]);
+}

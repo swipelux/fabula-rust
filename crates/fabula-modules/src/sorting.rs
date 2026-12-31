@@ -190,6 +190,10 @@ impl Step for Sort {
         OnChange::Keep
     }
 
+    fn concerns(&self, source: &str, _: &str, _: &str) -> bool {
+        self.settings.sources.iter().any(|one| one == source)
+    }
+
     fn run(&self, store: &Store, item: &ItemRef) -> Result<Done> {
         if !self.settings.sources.contains(&item.source) {
             return Ok(Done::Skip("its source is not sorted".into()));
