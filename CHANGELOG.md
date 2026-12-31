@@ -3,6 +3,13 @@
 What a new version changes for whoever runs it. The format of versions is [semantic](https://semver.org); before 1.0 the config may
 change with a minor version, and it says so here. The database always upgrades itself.
 
+## Unreleased
+
+- **What became of promises and refusals** (`outcomes = true`, off unless you turn it on): a question of a pack says how its answers can end
+  (`[questions.ends]`: kept, lifted, answered), and later talks with the same company are read for it. The tool `matters` lists what is open and
+  what ended, with the words that show it; `settle` sets one right. A page no longer tells of what was kept. The pack `base` has it for next steps
+  and open questions. It takes about one request for each new talk with a company that has something open.
+
 ## 0.3.0
 
 - **A talk that gives a company by its name alone finds it:** a profile on LinkedIn that says "Lake Pay" counts as a talk with the one company

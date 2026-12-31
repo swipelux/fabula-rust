@@ -1,6 +1,6 @@
 //! Reading: a model answers the packs' questions about each conversation, and code keeps only what it can prove.
 
-mod prompt;
+pub(crate) mod prompt;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

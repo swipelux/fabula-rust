@@ -13,12 +13,19 @@ ask = "What did someone agree to do next?"
 guide = "Who does what, and by when if a day was named. Only what was agreed, not what was wished for. One answer per step."
 many = true
 
+[questions.ends]
+done = "The step was taken: the thing is sent, made, decided or held, and not only announced once more."
+dropped = "One side says that it will not happen, or that it is not needed any more."
+
 [[questions]]
 id = "open_question"
 ask = "What did the other party ask that nobody answered in this text?"
 guide = "The question, in one short sentence."
 many = true
 said_by = "them"
+
+[questions.ends]
+answered = "Someone of ours gave the answer to it, whatever it was."
 
 [[questions]]
 id = "mood"

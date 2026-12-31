@@ -62,6 +62,10 @@ pub struct Question {
     /// there were parts, so that nothing is read again for it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parts: BTreeMap<String, Part>,
+    /// How what it finds can end later, each with what shows it: a promise is `kept`, a refusal is `lifted`. The module `outcomes` looks for it.
+    /// It changes nothing in how the question is asked, so nothing is read again for it.
+    #[serde(default, skip_serializing)]
+    pub ends: BTreeMap<String, String>,
 }
 
 /// One part of an answer.
@@ -307,6 +311,13 @@ fn parse(name: &str, text: &str) -> Result<Pack> {
     let parts = pack.questions.iter().flat_map(|one| one.parts.keys());
     if let Some(id) = questions.chain(others).chain(measures).chain(parts).find(|id| odd(id)) {
         let what = format!("the id `{id}` must be small letters, digits and _");
+        return Err(Error::config(format!("pack {name}"), what));
+    }
+    if let Some(end) =
+        pack.questions.iter().flat_map(|one| one.ends.keys()).find(|end| odd(end) || *end == "open")
+    {
+        let what =
+            format!("an answer cannot end as `{end}`; use small letters, digits and _, and not `open`");
         return Err(Error::config(format!("pack {name}"), what));
     }
     if let Some(both) = pack.questions.iter().find(|one| !one.parts.is_empty() && !one.values.is_empty()) {

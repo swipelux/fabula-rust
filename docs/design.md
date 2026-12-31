@@ -243,6 +243,7 @@ reading = { packs = ["sales"], model = "reader" }
 | `statements` | `tell`, `correct` and `retract`: decisions, lessons and corrections with their author | on |
 | `tasks` | Tasks that people and agents claim, hand over and finish; in step with GitHub issues if you like | off |
 | `reading` | Claims a model reads by your packs' questions, each with a quote that code found | off, needs a model |
+| `outcomes` | What became of promises, refusals and open questions, read from later talks, each with the words that show it | off, needs `reading` |
 | `pages` | A page per company, each line with its evidence | off, needs `reading` |
 | `ask` | A question answered by a model that looks it up with your rights | off, needs a model |
 | `stages` | How far each company got, by your pack's ladder, each step with what shows it | off |

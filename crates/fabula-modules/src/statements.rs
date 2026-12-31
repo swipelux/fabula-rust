@@ -6,6 +6,7 @@ use fabula_core::collect;
 use fabula_core::evidence::{self, Evidence};
 use fabula_core::protocol::{Document, Key, Party, Segment};
 use fabula_core::registry::{Answer, Asking, Tool};
+use fabula_core::rusqlite::Transaction;
 use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, audience, id};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -127,7 +128,7 @@ fn tell(asking: &Asking<'_>, ask: Tell) -> Result<Answer> {
         by: asking.who.name.clone(),
         evidence: about.evidence,
     };
-    keep(asking, claim, (&ask.about, &about.entities), &ask.text, &ask.audience)
+    keep(asking, claim, (&ask.about, &about.entities), &ask.text, &ask.audience, |_, _| Ok(()))
 }
 
 fn correct(asking: &Asking<'_>, ask: Correct) -> Result<Answer> {
@@ -150,7 +151,40 @@ fn correct(asking: &Asking<'_>, ask: Correct) -> Result<Answer> {
         by: asking.who.name.clone(),
         evidence: about.evidence,
     };
-    keep(asking, claim, (std::slice::from_ref(&ask.entity), &about.entities), &text, &ask.audience)
+    let cited = std::slice::from_ref(&ask.entity);
+    keep(asking, claim, (cited, &about.entities), &text, &ask.audience, |_, _| Ok(()))
+}
+
+/// What a person says of something another module keeps.
+pub(crate) struct Word {
+    pub topic: String,
+    pub entity: Option<String>,
+    pub value: Value,
+    /// In words, as the note that is kept of it.
+    pub text: String,
+}
+
+/// Keeps a person's word about the thing with this id. `then` runs in the same transaction, with the id of the claim.
+pub(crate) fn say(
+    asking: &Asking<'_>,
+    word: Word,
+    about: &str,
+    audience: &str,
+    then: impl FnOnce(&Transaction<'_>, &str) -> Result<()>,
+) -> Result<Answer> {
+    let cited = [about.to_owned()];
+    let gathered = About::gather(asking, &cited)?;
+    let claim = Claim {
+        kind: ClaimKind::Decided,
+        topic: word.topic,
+        entity: word.entity,
+        value: word.value,
+        side: None,
+        at: Some(asking.brain.store.clock.stamp()),
+        by: asking.who.name.clone(),
+        evidence: gathered.evidence,
+    };
+    keep(asking, claim, (&cited, &gathered.entities), &word.text, audience, then)
 }
 
 /// What a statement is about, as the caller may see it.
@@ -196,6 +230,7 @@ fn keep(
     (cited, entities): (&[String], &[String]),
     text: &str,
     audience: &str,
+    then: impl FnOnce(&Transaction<'_>, &str) -> Result<()>,
 ) -> Result<Answer> {
     let text = text.trim();
     if text.is_empty() || text.chars().count() > LONGEST {
@@ -226,6 +261,7 @@ fn keep(
         claim.evidence.insert(0, Evidence { item: item.clone(), rev: 1, quote: None });
         let id = claim::write(tx, &store.clock, &claim)?;
         evidence::is_about(tx, &item, entities)?;
+        then(tx, &id)?;
         // Now that it is known what the words are about.
         audience::decide(tx, config, &store.clock, &item)?;
         Ok(id)

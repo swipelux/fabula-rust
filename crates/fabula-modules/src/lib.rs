@@ -16,6 +16,7 @@ mod lookup;
 mod meetings;
 #[cfg(feature = "net")]
 mod net;
+mod outcomes;
 mod pack;
 mod pages;
 mod providers;
@@ -42,6 +43,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(statements::Statements),
         Box::new(tasks::Tasks),
         Box::new(reading::Reading),
+        Box::new(outcomes::Outcomes),
         Box::new(pages::Pages),
         Box::new(stages::Stages),
         Box::new(conflicts::Conflicts),
