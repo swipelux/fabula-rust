@@ -187,7 +187,8 @@ it came with, and the canonical entity is worked out from the links. So undoing 
 happened since.
 
 **What joins two records is one item that gives both keys as one party's.** An address does not: a contact in the CRM may be an adviser
-with an address elsewhere. Only when no domain of a company is known is the domain of its people proposed, and a person decides.
+with an address elsewhere. Only when no domain of a company is known is the domain of its people proposed. It is joined when it spells the
+company's name, as `lakepay.io` does of Lake Pay: two things show it then, each on its own. Else a person decides.
 Nor does a page at a place where many have one: Facebook, Yelp, a shop at a marketplace. Add others to `company.shared_domains`.
 
 **A company that an item gives by its name alone,** as a profile on LinkedIn does, is a record of its own: `name:lake pay`, without the
