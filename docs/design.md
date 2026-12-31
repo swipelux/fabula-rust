@@ -244,7 +244,7 @@ reading = { packs = ["sales"], model = "reader" }
 | `brief` | What to know now, for all of us or for one: who waits, what is due, what moved, and the next call with what to know before it | on |
 | `waiting` | Who waits for an answer, they for ours or we for theirs, by mail and in messages | on |
 | `labels` | Labels on people and companies, from a list or a record's field | on |
-| `statements` | `tell`, `correct`, `belongs` and `retract`: decisions, lessons and corrections with their author, and whose a talk is | on |
+| `statements` | `tell`, `add`, `correct`, `belongs` and `retract`: decisions, lessons and corrections with their author, and whose a talk is | on |
 | `tasks` | Tasks that people and agents claim, hand over and finish, and next steps with a company: with an owner, a day and what makes them done; in step with GitHub issues if you like | off |
 | `reading` | Claims a model reads by your packs' questions, each with a quote that code found | off, needs a model |
 | `outcomes` | What became of promises, refusals and open questions, read from later talks, each with the words that show it | off, needs `reading` |

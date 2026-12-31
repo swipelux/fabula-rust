@@ -156,7 +156,7 @@ query = "select title from items where kind = 'conversation' and at >= ?1 order 
 [[in_brief]]
 id = "count"
 one = true
-query = "select count(*) as talks from items where at between ?1 and ?2 and kind = 'conversation'"
+query = "select count(*) as talks, json_group_array(title) as titles from items where at between ?1 and ?2 and kind = 'conversation'"
 [[in_brief]]
 id = "far"
 needs = "nowhere"
@@ -181,7 +181,7 @@ fn a_pack_adds_to_the_brief_and_to_a_companys_card_what_each_reader_may_see() {
     assert_eq!(told("ann")["heard"], json!([{ "title": "Sale" }, { "title": "Terms" }]));
     assert_eq!(
         (&told("ben")["heard"], &told("ben")["count"]),
-        (&json!([{ "title": "Terms" }]), &json!({ "talks": 1 }))
+        (&json!([{ "title": "Terms" }]), &json!({ "talks": 1, "titles": ["Terms"] }))
     );
     let ben = told("ben");
     assert!(

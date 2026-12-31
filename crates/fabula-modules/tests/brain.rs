@@ -1282,3 +1282,46 @@ fn a_question_with_no_parts_is_asked_as_ever() {
     bench.take();
     assert_eq!(bench.asked(), 1);
 }
+
+#[test]
+fn a_document_that_is_handed_in_is_found_and_goes_with_whoever_may_not_read_what_it_is_about() {
+    let bench = Bench::new("");
+    bench.call("board", "Sale", "Vic Reed: We want to buy Acme.");
+    bench.call("calls", "Terms", "Vic Reed: Our terms.");
+    bench.take();
+    let words = "# Domes\n\n".to_owned() + &"Of all the domes the copper one weathers best. ".repeat(80);
+    let add = |who: &str, more: Value| {
+        let mut ask =
+            json!({ "title": "A study of domes", "text": words, "link": "https://domes.test/study" });
+        ask.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        bench.run(who, "add", ask)
+    };
+    let id = add("ben", json!({ "about": [bench.fund()] })).unwrap()["result"]["id"].clone();
+    bench.brain.work(&Stop::default()).unwrap();
+    let found =
+        bench.run("ann", "search", json!({ "words": "copper weathers" })).unwrap()["result"][0].clone();
+    assert_eq!(
+        (&found["title"], &found["channel"], &found["url"]),
+        (&json!("A study of domes"), &json!("doc"), &json!("https://domes.test/study"))
+    );
+    bench.run("ben", "retract", json!({ "id": id, "why": "It was a draft." })).unwrap();
+    bench.brain.work(&Stop::default()).unwrap();
+    assert!(
+        bench.run("ann", "search", json!({ "words": "copper weathers" })).unwrap()["result"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let sale = bench.rows("ann", "select id from items where title = 'Sale'")[0]["id"].clone();
+    assert!(add("ben", json!({ "about": [sale] })).is_err(), "ben may not know of it");
+    assert!(add("ann", json!({ "about": [sale] })).is_err(), "nor may everyone");
+    for wrong in [
+        json!({ "title": " " }),
+        json!({ "text": "" }),
+        json!({ "link": "domes.test" }),
+        json!({ "audience": "owners" }),
+    ] {
+        assert!(add("ben", wrong.clone()).is_err(), "{wrong}");
+    }
+}
