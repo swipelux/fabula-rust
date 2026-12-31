@@ -6,6 +6,9 @@ use serde_json::Value;
 
 use crate::pack::{ClaimSign, LabelSign, Pack, RecordSign, Sign, Stage, TalkSign};
 
+/// The view that tasks look into to see whether what they wait for came.
+pub const SIGNS: &str = "stage_signs";
+
 pub struct Stages;
 
 impl Module for Stages {
@@ -44,6 +47,14 @@ impl Module for Stages {
             &steps,
         ));
         registry.view(View::new(
+            SIGNS,
+            &format!(
+                "Everything that shows a stage of a company, and when: also what came after the first, such as a second signature. \
+                 In order: {names}."
+            ),
+            &signs(&stages)?,
+        ));
+        registry.view(View::new(
             "stages",
             &format!("How far each company is now: the last stage it reached. In order: {names}. `rank` counts them from 0, `rests_on` shows it."),
             &format!(
@@ -63,16 +74,29 @@ impl Module for Stages {
     }
 }
 
+fn signs_of(stage: &Stage) -> Result<String> {
+    if stage.when.is_empty() {
+        let what = format!("the stage `{}` has nothing in `when`", stage.id);
+        return Err(Error::config("modules.stages", what));
+    }
+    Ok(stage.when.iter().map(sign).collect::<Result<Vec<_>>>()?.join(" union all "))
+}
+
+fn signs(stages: &[Stage]) -> Result<String> {
+    let one = |stage: &Stage| -> Result<String> {
+        let (id, title) = (text(&stage.id)?, text(&stage.title)?);
+        Ok(format!(
+            "select {id} as stage, {title} as title, entity_id, at, rests_on from ({})",
+            signs_of(stage)?
+        ))
+    };
+    Ok(stages.iter().map(one).collect::<Result<Vec<_>>>()?.join(" union all "))
+}
+
 fn steps(stages: &[Stage]) -> Result<String> {
     let mut all = Vec::new();
     for (rank, stage) in stages.iter().enumerate() {
-        if stage.when.is_empty() {
-            return Err(Error::config(
-                "modules.stages",
-                format!("the stage `{}` has nothing in `when`", stage.id),
-            ));
-        }
-        let signs = stage.when.iter().map(sign).collect::<Result<Vec<_>>>()?.join(" union all ");
+        let signs = signs_of(stage)?;
         // A ladder is climbed at the first sign; a company leaves it at the last.
         let which = if stage.ends { "max" } else { "min" };
         all.push(format!(

@@ -1,16 +1,21 @@
 //! Tasks that people and agents claim, hand over and finish. A claim runs out, so work a stopped agent held is free again.
+//!
+//! A next step with a company is a task about it: with an owner, a day, and what it waits for.
 
 mod github;
+mod settle;
 
 use fabula_core::audience;
 use fabula_core::evidence::{self, Evidence};
 use fabula_core::mask::mask;
 use fabula_core::registry::{Answer, Asking, Tool};
 use fabula_core::rusqlite::{Connection, OptionalExtension, Transaction, params};
-use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, View, id};
+use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, View, Who, id};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::pack::Pack;
+use crate::stages::SIGNS;
 use crate::statements::may_take_back;
 
 const TABLES: &[&str] = &[
@@ -44,6 +49,8 @@ create table task_event (
     github::TABLE,
     // `retracted`: its author took it back. `gone`: the issue it came from is not there any more. It stays stored and shows to nobody.
     "alter table task add column hidden text check (hidden in ('retracted', 'gone'));",
+    // Who answers for it, and the stage of the ladder that it waits for, since when.
+    "alter table task add column owner text; alter table task add column until text; alter table task add column waits_since text;",
 ];
 
 #[derive(Clone, Debug, Deserialize)]
@@ -79,13 +86,20 @@ impl Module for Tasks {
         }
         let repos: Vec<String> = settings.github.iter().flat_map(github::Settings::repos).cloned().collect();
         let seen = |task: &str| seen(task, &repos);
+        let ladder: Vec<String> = Pack::load(&setup.config.root, &setup.config.packs)?
+            .stages
+            .into_iter()
+            .map(|stage| stage.id)
+            .collect();
         registry.tables("tasks", TABLES);
+        registry.job(settle::Settle);
         registry.view(View::new(
             "tasks",
-            "A piece of work. `state` is open, claimed, done or dropped; a claim past `claimed_until` no longer holds. `ready` is \
-             1 when nothing it waits for is still to be done.",
+            "A piece of work, such as the next step with a company. `owner` answers for it, `due` is its day. `state` is open, claimed, \
+             done or dropped; a claim past `claimed_until` no longer holds. `ready` is 1 when nothing it waits for is still to be done. \
+             `until` is the stage that makes it done when a company it is about comes to it.",
             &format!(
-                "select t.id, t.title, t.body, t.state, t.goal, t.due, t.about,
+                "select t.id, t.title, t.body, t.state, t.owner, t.goal, t.due, t.until, t.about,
                         (select json_group_array(w.value) from json_each(t.after) w join main.task other on other.id = w.value
                          where {other}) as after,
                         t.claimed_by, t.claimed_until, t.made_by, t.made_at, t.changed_at,
@@ -119,32 +133,48 @@ impl Module for Tasks {
             Ok(Some(Value::Object(task)))
         });
         registry.retracter("task", retract);
-        registry.tool(
-            Tool::new(
+        registry.facet("tasks", |asking, entity| {
+            let sql = "select id, title, owner, due, until, state from tasks t where state in ('open', 'claimed') and exists (
+                           select 1 from json_each(t.about) a join entity_ids n on n.id = a.value where n.entity_id = ?1)
+                       order by due is null, due, made_at";
+            let found = asking.reader.query(sql, &[&entity], 10)?.rows;
+            Ok((!found.is_empty()).then(|| found.into_iter().map(Value::Object).collect()))
+        });
+        registry.tool(tool(settings, ladder));
+        Ok(())
+    }
+}
+
+fn tool(settings: Settings, ladder: Vec<String>) -> Tool {
+    Tool::new(
                 "tasks",
                 "The company's work. `list` what is ready, `add` a task, `claim` one before you start, `note` progress (which also \
                  keeps your claim), `hand_over` with a note for the next one, `done` or `drop` with why: \
-                 of a task that is a GitHub issue too, that goes there as a comment. `retract` takes back one you added.",
+                 of a task that is a GitHub issue too, that goes there as a comment. `change` sets its owner, day, goal or what it waits \
+                 for, `reopen` takes `done` or `drop` back, `retract` takes back one you added. \
+                 The next step with a company is a task `about` it, with an `owner` and a `due` day.",
                 json!({ "type": "object", "additionalProperties": false, "required": ["do"], "properties": {
-                    "do": { "type": "string", "enum": ["list", "add", "claim", "note", "hand_over", "done", "drop"] },
+                    "do": { "type": "string", "enum": ["list", "add", "claim", "note", "hand_over", "change", "done", "drop", "reopen"] },
                     "id": { "type": "string", "description": "The task; for all but list and add" },
-                    "note": { "type": "string", "description": "For note, hand_over, done and drop" },
+                    "note": { "type": "string", "description": "For note, hand_over, done, drop and reopen" },
                     "title": { "type": "string" }, "body": { "type": "string" },
                     "goal": { "type": "string", "description": "What it serves; `list` can ask for one goal" },
-                    "due": { "type": "string", "description": "A day: 2026-01-31" },
+                    "due": { "type": "string", "description": "A day: 2026-01-31. `change` takes an empty word to clear it, and the others" },
+                    "owner": { "type": "string", "description": "Who answers for it: a person or an agent of the config. `list` gives \
+                               only theirs" },
+                    "until": { "type": "string", "description": "A stage of the ladder. When a company it is `about` comes to it, or shows \
+                               it again, the task is done by itself" },
                     "after": { "type": "array", "items": { "type": "string" }, "description": "Tasks that must be done first" },
-                    "about": { "type": "array", "items": { "type": "string" }, "description": "Ids of items or entities" },
+                    "about": { "type": "array", "items": { "type": "string" }, "description": "Ids of items, companies or people. \
+                               `list` can ask for one" },
                     "audience": { "type": "string", "default": "everyone" },
                     "repo": { "type": "string", "description": "`add` it as an issue there too: owner/name. Whoever reads the \
                               repository then reads the task" },
                     "all": { "type": "boolean", "default": false, "description": "`list` also what waits, is claimed or over" }
                 } }),
-                move |asking, ask: Ask| run(&settings, asking, &ask),
+                move |asking, ask: Ask| run(&settings, &ladder, asking, &ask),
             )
-            .that_writes(),
-        );
-        Ok(())
-    }
+            .that_writes()
 }
 
 /// Takes back a task that its author, or an agent, added. Gives a note when it is on GitHub too.
@@ -191,8 +221,10 @@ enum Do {
     Claim,
     Note,
     HandOver,
+    Change,
     Done,
     Drop,
+    Reopen,
 }
 
 #[derive(Deserialize)]
@@ -208,6 +240,8 @@ struct Ask {
     body: String,
     goal: Option<String>,
     due: Option<String>,
+    owner: Option<String>,
+    until: Option<String>,
     #[serde(default)]
     after: Vec<String>,
     #[serde(default)]
@@ -218,29 +252,72 @@ struct Ask {
     all: bool,
 }
 
-fn run(settings: &Settings, asking: &Asking<'_>, ask: &Ask) -> Result<Answer> {
+fn run(settings: &Settings, ladder: &[String], asking: &Asking<'_>, ask: &Ask) -> Result<Answer> {
     match ask.r#do {
         Do::List => list(asking, ask),
-        Do::Add => add(settings, asking, ask),
-        _ => change(settings, asking, ask),
+        Do::Add => add(settings, ladder, asking, ask),
+        _ => change(settings, ladder, asking, ask),
     }
+}
+
+/// What someone wrote for a field: nothing, or a word. An empty one clears it.
+fn given(word: Option<&String>) -> Option<&str> {
+    word.map(|word| word.trim()).filter(|word| !word.is_empty())
+}
+
+/// Refuses a day that is none, an owner who would not see it, and a stage it could wait for in vain.
+fn fits(asking: &Asking<'_>, ladder: &[String], ask: &Ask, audience: &str, about: &[String]) -> Result<()> {
+    if let Some(due) = given(ask.due.as_ref())
+        && due.parse::<jiff::civil::Date>().is_err()
+    {
+        return Err(Error::refused(format!("`due` is a day, such as 2026-01-31, and not `{due}`")));
+    }
+    if let Some(owner) = given(ask.owner.as_ref())
+        && !Who::named(&asking.brain.config, owner)?.is_in(&asking.brain.config, audience)
+    {
+        return Err(Error::refused(format!(
+            "{owner} is not in the audience `{audience}` and would not see it"
+        )));
+    }
+    let Some(until) = given(ask.until.as_ref()) else { return Ok(()) };
+    if !asking.brain.registry.views.iter().any(|view| view.name == SIGNS) {
+        return Err(Error::refused("the module `stages` is off here, so there is nothing to wait for"));
+    }
+    if !ladder.iter().any(|stage| stage == until) {
+        return Err(Error::refused(format!("no stage `{until}`; there are {}", ladder.join(", "))));
+    }
+    let company = "select 1 from json_each(?1) a join entity_ids n on n.id = a.value join entities e on e.id = n.entity_id
+                   where e.kind = 'organisation'";
+    if asking.reader.query(company, &[&serde_json::to_string(about)?], 1)?.rows.is_empty() {
+        return Err(Error::refused("name the company in `about`: it is its stage that the task waits for"));
+    }
+    Ok(())
 }
 
 fn list(asking: &Asking<'_>, ask: &Ask) -> Result<Answer> {
     let now = asking.brain.store.clock.stamp();
     let found = asking.reader.query(
-        "select id, title, state, ready, goal, due, claimed_by, claimed_until from tasks
-         where (?1 is null or goal = ?1)
+        "select id, title, state, ready, owner, goal, due, until, about, claimed_by, claimed_until from tasks t
+         where (?1 is null or goal = ?1) and (?4 is null or owner = ?4)
+           and (?5 is null or exists (
+               select 1 from json_each(t.about) a where a.value = ?5 or exists (
+                   select 1 from entity_ids one join entity_ids other on other.entity_id = one.entity_id
+                   where one.id = a.value and other.id = ?5)))
            and (?2 or (ready and (state = 'open' or (state = 'claimed' and claimed_until < ?3))))
          order by state in ('done', 'dropped'), due is null, due, made_at",
-        &[&ask.goal, &ask.all, &now],
+        &[&ask.goal, &ask.all, &now, &ask.owner, &ask.about.first()],
         100,
     )?;
-    let answer = Answer::of(found.rows.into_iter().map(Value::Object).collect());
-    Ok(if found.more { answer.note("only the first 100; name a goal") } else { answer })
+    let rows = found.rows.into_iter().map(|mut row| {
+        let about = row["about"].as_str().and_then(|ids| serde_json::from_str(ids).ok());
+        row.insert("about".into(), about.unwrap_or_default());
+        Value::Object(row)
+    });
+    let answer = Answer::of(rows.collect());
+    Ok(if found.more { answer.note("only the first 100; name a goal or an owner") } else { answer })
 }
 
-fn add(settings: &Settings, asking: &Asking<'_>, ask: &Ask) -> Result<Answer> {
+fn add(settings: &Settings, ladder: &[String], asking: &Asking<'_>, ask: &Ask) -> Result<Answer> {
     let (config, store) = (&asking.brain.config, &asking.brain.store);
     let audience = ask.audience.as_deref().unwrap_or("everyone");
     if let Some(repo) = &ask.repo {
@@ -257,6 +334,7 @@ fn add(settings: &Settings, asking: &Asking<'_>, ask: &Ask) -> Result<Answer> {
     for id in ask.after.iter().chain(&ask.about) {
         asking.brain.call(asking.who, "open", json!({ "id": id }))?;
     }
+    fits(asking, ladder, ask, audience, &ask.about)?;
     let named: Vec<String> = ask.after.iter().chain(&ask.about).cloned().collect();
     asking.all_may_open(audience, &named)?;
     let (about, entities) =
@@ -266,19 +344,21 @@ fn add(settings: &Settings, asking: &Asking<'_>, ask: &Ask) -> Result<Answer> {
         let chance: String = tx.query_row("select lower(hex(randomblob(16)))", [], |row| row.get(0))?;
         let id = id::make("task", &[&chance]);
         tx.execute(
-            "insert into task (id, title, body, state, audience_id, goal, due, after, about, made_by, made_at, changed_at)
-             values (?1, ?2, ?3, 'open', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+            "insert into task (id, title, body, state, audience_id, goal, due, after, about, made_by, made_at, changed_at, owner, until, waits_since)
+             values (?1, ?2, ?3, 'open', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?10)",
             params![
                 id,
                 mask(ask.title.trim()),
                 mask(&ask.body),
                 audience::named(tx, audience)?,
-                ask.goal,
-                ask.due,
+                given(ask.goal.as_ref()),
+                given(ask.due.as_ref()),
                 serde_json::to_string(&ask.after)?,
                 serde_json::to_string(&ask.about)?,
                 asking.who.name,
-                now
+                now,
+                given(ask.owner.as_ref()),
+                given(ask.until.as_ref()),
             ],
         )?;
         event(tx, &id, &now, &asking.who.name, "added", "")?;
@@ -323,11 +403,12 @@ struct Held {
     ready: bool,
 }
 
-fn change(settings: &Settings, asking: &Asking<'_>, ask: &Ask) -> Result<Answer> {
+fn change(settings: &Settings, ladder: &[String], asking: &Asking<'_>, ask: &Ask) -> Result<Answer> {
     let id = ask.id.as_deref().ok_or_else(|| Error::refused("give the task's id"))?;
     let opened = asking.brain.call(asking.who, "open", json!({ "id": id }))?.result;
     // As far as they can know: that it waits for something hidden is not told.
     let ready = opened["ready"] == 1;
+    let set = if ask.r#do == Do::Change { set(asking, ladder, ask, id)? } else { String::new() };
     let (store, who) = (&asking.brain.store, asking.who.name.as_str());
     let now = store.clock.stamp();
     let until = store.clock.stamp_in(jiff::SignedDuration::from_hours(settings.claim_hours));
@@ -341,21 +422,70 @@ fn change(settings: &Settings, asking: &Asking<'_>, ask: &Ask) -> Result<Answer>
             .optional()?
             .ok_or_else(|| Error::refused(format!("nothing you may read has the id `{id}`")))?;
         let (state, claimed_by, claimed_until, what) = next(ask, &held, who, &until)?;
+        // Each keeps what is not given.
+        tx.execute(
+            "update task set due = case when ?2 is null then due else nullif(?2, '') end,
+                 owner = case when ?3 is null then owner else nullif(?3, '') end,
+                 goal = case when ?4 is null then goal else nullif(?4, '') end,
+                 until = case when ?5 then null when ?6 is null then until else nullif(?6, '') end,
+                 waits_since = case when ?6 is null then waits_since else ?8 end
+             where id = ?1 and ?7",
+            params![
+                id,
+                ask.due,
+                ask.owner,
+                ask.goal,
+                ask.r#do == Do::Reopen,
+                ask.until,
+                matches!(ask.r#do, Do::Change | Do::Reopen),
+                now
+            ],
+        )?;
         tx.execute(
             "update task set state = ?2, claimed_by = ?3, claimed_until = ?4, changed_at = ?5 where id = ?1",
             params![id, state, claimed_by, claimed_until, now],
         )?;
-        event(tx, id, &now, who, what, &ask.note)
+        let note = [set.as_str(), ask.note.trim()]
+            .iter()
+            .filter(|one| !one.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join(". ");
+        event(tx, id, &now, who, what, &note)
     })?;
     Ok(Answer::of(json!({ "id": id, "claimed_until": (ask.r#do == Do::Claim).then_some(until) })))
+}
+
+/// What `change` sets, in words for the task's history, or why it cannot.
+fn set(asking: &Asking<'_>, ladder: &[String], ask: &Ask, id: &str) -> Result<String> {
+    let sql = "select a.name as audience, t.about from task t join audience a on a.id = t.audience_id where t.id = ?1";
+    let (audience, about): (String, String) =
+        asking.brain.store.read(|db| Ok(db.query_row(sql, [id], |row| Ok((row.get(0)?, row.get(1)?)))?))?;
+    let about: Vec<String> = serde_json::from_str(&about)?;
+    fits(asking, ladder, ask, &audience, &about)?;
+    let fields = [("owner", &ask.owner), ("due", &ask.due), ("goal", &ask.goal), ("until", &ask.until)];
+    let words = fields.iter().filter_map(|(name, word)| {
+        word.as_ref().map(|word| {
+            if word.trim().is_empty() { format!("no {name}") } else { format!("{name}: {}", word.trim()) }
+        })
+    });
+    let words = words.collect::<Vec<_>>().join(", ");
+    if words.is_empty() {
+        return Err(Error::refused("say what to change: owner, due, goal or until"));
+    }
+    Ok(words)
 }
 
 type Next<'a> = (&'a str, Option<&'a str>, Option<&'a str>, &'a str);
 
 /// What a task becomes, or why it cannot.
 fn next<'a>(ask: &Ask, held: &'a Held, who: &'a str, until: &'a str) -> Result<Next<'a>> {
-    if ["done", "dropped"].contains(&&*held.state) {
-        return Err(Error::refused(format!("the task is {} already", held.state)));
+    let over = ["done", "dropped"].contains(&&*held.state);
+    match ask.r#do {
+        Do::Reopen if over => return Ok(("open", None, None, "opened again")),
+        Do::Reopen => return Err(Error::refused("the task is not over")),
+        _ if over => return Err(Error::refused(format!("the task is {} already", held.state))),
+        _ => {}
     }
     if let Some(by) = held.by.as_deref().filter(|by| *by != who) {
         return Err(Error::refused(format!("{by} holds it; ask them, or wait until their claim runs out")));
@@ -370,9 +500,11 @@ fn next<'a>(ask: &Ask, held: &'a Held, who: &'a str, until: &'a str) -> Result<N
         Do::Claim => Ok(("claimed", Some(who), Some(until), "claimed")),
         Do::Note if mine => Ok(("claimed", Some(who), Some(until), "noted")),
         Do::Note => Ok(("open", None, None, "noted")),
+        Do::Change if mine => Ok(("claimed", Some(who), Some(until), "changed")),
+        Do::Change => Ok(("open", None, None, "changed")),
         Do::HandOver => Ok(("open", None, None, "handed over")),
         Do::Done => Ok(("done", None, None, "done")),
         Do::Drop => Ok(("dropped", None, None, "dropped")),
-        Do::List | Do::Add => Err(Error::broken("handled before")),
+        Do::List | Do::Add | Do::Reopen => Err(Error::broken("handled before")),
     }
 }
