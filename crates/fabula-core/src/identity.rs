@@ -6,7 +6,7 @@ use fabula_protocol::{Key, Organisation};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::config::Gone;
-pub use crate::names::room;
+pub use crate::names::{give, room};
 use crate::{Clock, Config, Error, Result, audience, id, names, store};
 
 /// Mail providers anyone can have an address at. Such a domain says nothing about a company.
@@ -291,6 +291,14 @@ pub fn join(
         audience::decide_for_entity(tx, config, clock, a)?;
         return Ok(false);
     }
+    if by_person {
+        for (one, other) in [(a, b), (b, a)] {
+            if names::is_anothers(tx, one, &cluster_without(tx, other, names::CALLED)?)? {
+                let what = "a name or a channel is of one company, and this one has another by somebody's word; part them first, or the two companies would be one";
+                return Err(Error::refused(what));
+            }
+        }
+    }
     set_link(tx, clock, a, b, "joined", link)?;
     settle(tx, a)?;
     if by_person {
@@ -426,12 +434,14 @@ pub(crate) fn told_apart(connection: &Connection, cluster: &BTreeSet<String>) ->
     )?)
 }
 
-/// Works out again which record stands for a cluster: the one made first.
+/// Works out again which record stands for a cluster: the one made first. One that is only a name or a room may go to another company one day, so
+/// it stands for a company only when there is nothing else.
 pub(crate) fn settle(tx: &Transaction<'_>, entity: &str) -> Result<()> {
     tx.execute(
         "with cluster as (select value as id from json_each(?1))
          update entity set canonical_id =
-             (select e.id from entity e join cluster on cluster.id = e.id order by e.made_at, e.id limit 1)
+             (select e.id from entity e join cluster on cluster.id = e.id
+              order by exists (select 1 from entity_key k where k.entity_id = e.id and k.kind in ('name', 'room')), e.made_at, e.id limit 1)
          where id in (select id from cluster)",
         [serde_json::to_string(&cluster(tx, entity)?)?],
     )?;

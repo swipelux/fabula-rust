@@ -1,0 +1,27 @@
+# Google Search Console: how often each page was shown among Google's results and chosen, by day. What people typed is not asked for.
+#
+# Make a service account, and add its address to the property as a user with the right Restricted. The secret `private_key` is the field of that name
+# in its key file.
+# vars = { property = "sc-domain%3Aacme.example", account = "the address of the account" }      # or https%3A%2F%2Fwww.acme.example%2F
+base = "https://searchconsole.googleapis.com/webmasters/v3/sites/{property}"
+headers = { authorization = "Bearer {token}" }
+
+[sign_in]
+url = "https://oauth2.googleapis.com/token"
+form = { grant_type = "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion = "{jwt}" }
+jwt = { iss = "{account}", aud = "https://oauth2.googleapis.com/token", scope = "https://www.googleapis.com/auth/webmasters.readonly" }
+
+[[streams]]
+name = "pages"
+path = "/searchAnalytics/query"
+items = "rows"
+id = "{keys.0} {keys.1}"
+# Google goes on counting a day for two or three days, and gives only what it holds final.
+only_of_late = true
+body = { startDate = "{today-60}", endDate = "{today-1}", dimensions = ["date", "page"], dataState = "final", rowLimit = 25000 }
+
+[streams.document]
+kind = "record"
+channel = "website"
+at = "keys.0"
+fields = { page = "keys.1", shown = "impressions", chosen = "clicks", place = "position" }

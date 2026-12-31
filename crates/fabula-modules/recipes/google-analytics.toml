@@ -1,0 +1,50 @@
+# Google Analytics 4: how often each page was read by day, and from which kind of place each visit came. Counts alone.
+#
+# Make a service account, and make its address a Viewer of the property. The secret `private_key` is the field of that name in its key file.
+# vars = { property = "123456789", account = "the address of the account" }
+base = "https://analyticsdata.googleapis.com/v1beta/properties/{property}:runReport"
+headers = { authorization = "Bearer {token}" }
+
+[sign_in]
+url = "https://oauth2.googleapis.com/token"
+form = { grant_type = "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion = "{jwt}" }
+jwt = { iss = "{account}", aud = "https://oauth2.googleapis.com/token", scope = "https://www.googleapis.com/auth/analytics.readonly" }
+
+[[streams]]
+name = "pages"
+path = ""
+items = "rows"
+id = "{dimensionValues.0.value} {dimensionValues.1.value}{dimensionValues.2.value}"
+only_of_late = true
+
+[streams.body]
+dateRanges = [{ startDate = "60daysAgo", endDate = "yesterday" }]
+dimensions = [{ name = "date" }, { name = "hostName" }, { name = "pagePath" }]
+metrics = [{ name = "totalUsers" }, { name = "screenPageViews" }]
+orderBys = [{ metric = { metricName = "screenPageViews" }, desc = true }]
+limit = 20000
+
+[streams.document]
+kind = "record"
+channel = "website"
+at = "dimensionValues.0.value"
+fields = { site = "dimensionValues.1.value", page = "dimensionValues.2.value", visitors = "metricValues.0.value", views = "metricValues.1.value" }
+
+[[streams]]
+name = "visits"
+path = ""
+items = "rows"
+id = "{dimensionValues.0.value} {dimensionValues.1.value} {dimensionValues.2.value}"
+only_of_late = true
+
+[streams.body]
+dateRanges = [{ startDate = "60daysAgo", endDate = "yesterday" }]
+dimensions = [{ name = "date" }, { name = "hostName" }, { name = "sessionDefaultChannelGroup" }]
+metrics = [{ name = "sessions" }]
+limit = 20000
+
+[streams.document]
+kind = "record"
+channel = "website"
+at = "dimensionValues.0.value"
+fields = { site = "dimensionValues.1.value", came_by = "dimensionValues.2.value", visits = "metricValues.0.value" }

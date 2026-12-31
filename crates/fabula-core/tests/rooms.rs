@@ -149,3 +149,36 @@ fn a_person_gives_a_channel_to_a_company_and_takes_it_back() {
     assert_eq!(held_of(&bench, "ben", "lake"), ["Record of Lake"]);
     assert_eq!(held_of(&bench, "ben", "pond"), ["Monday", "Record of Pond", "Tuesday"]);
 }
+
+/// A channel that stood for two companies would make the two one, with all that is held of either.
+#[test]
+fn a_channel_or_a_name_never_makes_two_companies_one() {
+    let bench = Bench::new(&["crm", "chat"], "");
+    bench.source("chat").put("a", among_us("Monday"));
+    bench.take("chat");
+    told(&bench, "lake", record("Lake", None));
+    told(&bench, "pond", record("Pond", None));
+    let (config, clock) = (&bench.brain.config, &bench.clock);
+    let find = |key: &str| bench.brain.store.read(|db| identity::by_written_key(db, key)).unwrap().unwrap();
+    let (lake, pond) = (find("domain:lake.test"), find("domain:pond.test"));
+    let room = bench.brain.store.write(|tx| identity::room(tx, config, clock, "chat/all")).unwrap().unwrap();
+    let link = identity::Link { rule: "told", by: "ann", item: None };
+    let join = |company: &str| {
+        bench.brain.store.write(|tx| identity::join(tx, config, clock, &room, company, &link))
+    };
+    join(&lake).unwrap();
+    join(&lake).unwrap();
+    assert!(join(&pond).unwrap_err().to_string().contains("part them first"));
+    let give = |company: Option<&str>| {
+        bench.brain.store.write(|tx| identity::give(tx, config, clock, "chat/all", company, "ann")).unwrap()
+    };
+    give(Some(&pond));
+    assert_eq!(
+        (held_of(&bench, "ben", "lake").len(), held_of(&bench, "ben", "pond")),
+        (1, vec!["Monday".to_owned(), "Record of Pond".to_owned()])
+    );
+    give(Some(&lake));
+    assert_eq!((held_of(&bench, "ben", "lake").len(), held_of(&bench, "ben", "pond").len()), (2, 1));
+    give(None);
+    assert_eq!((held_of(&bench, "ben", "lake").len(), held_of(&bench, "ben", "pond").len()), (1, 1));
+}

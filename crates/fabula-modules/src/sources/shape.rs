@@ -308,8 +308,14 @@ pub fn date(value: &Value) -> Option<Timestamp> {
         Value::String(text) => {
             let text = text.trim();
             let whole = text.parse::<Timestamp>();
-            let day = || format!("{}T00:00:00Z", text.get(..10)?).parse::<Timestamp>().ok();
-            whole.ok().or_else(|| if text.len() == 10 { day() } else { None })
+            let day = |text: &str| format!("{text}T00:00:00Z").parse::<Timestamp>().ok();
+            // Google Analytics writes a day as 20260131.
+            let plain = text.len() == 8 && text.bytes().all(|one| one.is_ascii_digit());
+            whole.ok().or_else(|| match text.len() {
+                10 => day(text),
+                8 if plain => day(&format!("{}-{}-{}", &text[..4], &text[4..6], &text[6..])),
+                _ => None,
+            })
         }
         _ => None,
     }
@@ -440,6 +446,11 @@ mod tests {
 
     #[test]
     fn a_date_and_an_amount_are_told_as_people_know_them() {
+        for (written, day) in
+            [("20260131", Some("2026-01-31T00:00:00Z")), ("20261331", None), ("2026-1-1", None)]
+        {
+            assert_eq!(date(&json!(written)).map(|at| at.to_string()).as_deref(), day, "{written}");
+        }
         let shape: Shape = toml::from_str(
             "channel = 'billing'\nfields = { due = { date = 'due' }, total = { cents = 'total', currency = 'money' } }",
         )
