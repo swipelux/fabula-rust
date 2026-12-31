@@ -5,6 +5,7 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **Opening a company is quicker** where many records name it, such as its payments: its stages and its people are looked up by what it took part in.
 - A stream of the `sql` adapter can take its query from a file (`query_file`), and Postgres stops a query after a minute (`most_seconds`).
 - A stage can ask for words in a record's title (`titled`, `not_titled`): a signed agreement, and not every paper that was signed.
   One that ends a climb can say which stage brings a company back (`back_at`), and that it holds for as long as the record says so (`now`).

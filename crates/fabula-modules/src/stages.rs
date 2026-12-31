@@ -154,21 +154,27 @@ fn signs(stages: &[Stage]) -> Result<String> {
     Ok(stages.iter().map(one).collect::<Result<Vec<_>>>()?.join(" union all "))
 }
 
+/// Each stage once: a ladder is climbed at the first sign, and a company leaves it at the last. By a window and not by groups: SQLite takes
+/// a question for one company through the one to the tables, and works out the other for all of them first.
 fn steps(stages: &[Stage]) -> Result<String> {
     let mut all = Vec::new();
     for (rank, stage) in stages.iter().enumerate() {
-        let signs = signs_of(stage)?;
-        // A ladder is climbed at the first sign; a company leaves it at the last.
-        let which = if stage.ends { "max" } else { "min" };
         all.push(format!(
-            "select {} as stage, {} as title, {rank} as rank, {} as ends, entity_id, {which}(at) as reached_at, rests_on
-             from ({signs}) group by entity_id",
+            "select {} as stage, {} as title, {rank} as rank, {} as ends, entity_id, at, rests_on from ({})",
             text(&stage.id)?,
             text(&stage.title)?,
             i32::from(stage.ends),
+            signs_of(stage)?,
         ));
     }
-    Ok(all.join(" union all "))
+    Ok(format!(
+        "select stage, title, rank, ends, entity_id, at as reached_at, rests_on from (
+             select *, row_number() over (
+                 partition by entity_id, rank order by case when ends then '' else at end, case when ends then at end desc, rests_on) as place
+             from ({}))
+         where place = 1",
+        all.join(" union all ")
+    ))
 }
 
 /// The companies a sign holds for: `entity_id`, `at`, `rests_on`.
