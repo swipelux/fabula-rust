@@ -198,5 +198,8 @@ query = "select id, name, domain, plan, created_at from account"
 document = { channel = "product", title = "{name}", at = "created_at", fields = { plan = "plan" }, parties = [{ organisation = "name", domain = "domain" }] }
 ```
 
+A long query may stand in a file beside the config: `query_file = "queries/accounts.sql"` in place of `query`. Postgres stops one that runs longer
+than a minute; `most_seconds` in the config changes that.
+
 Name the columns. `select *` would bring a new one, personal data among them, without a word. And give Fabula a database user that
 may only read what the queries name.

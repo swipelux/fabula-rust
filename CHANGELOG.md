@@ -5,6 +5,14 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- A stream of the `sql` adapter can take its query from a file (`query_file`), and Postgres stops a query after a minute (`most_seconds`).
+- **Search finds more of what you mean.** Each talk takes one place, with its best passage and how many more fit (`more_in_it`): a thread of mails, a
+  day in a channel, a call. What a mail only copies from the one before counts after what was said. A word that stands in very many texts, such as
+  `our`, is not asked for when there are others. Filters are applied before the best are chosen, and `entity` also takes what a company is only
+  named in. All texts are indexed once more at the first start.
+- **What words mean here** (`glossary`, on by default): a pack can explain the company's own words (`[[terms]]`), and the tool `terms` finds a word among
+  them, the topics, the stages, the measures and the views, with the query that gives it. A query that names a view or a column there is not
+  is told which there are. `glossary = { gaps = "owners" }` counts what was asked for in vain, in the view `gaps`.
 - **A channel's company:** a record of your CRM can name the channel of its company (`rooms`), and what is said there is then of that company, also
   when only your own people wrote. Whoever from outside writes there is the better proof, and such a tie only holds back. `fabula join
   room:chat/C0123 domain:lake.example` says it without a CRM.

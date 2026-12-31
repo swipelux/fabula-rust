@@ -237,6 +237,7 @@ reading = { packs = ["sales"], model = "reader" }
 | `sources` | The built-in adapters: mail, calendars, chat, code, files, databases and any JSON API | on |
 | `providers` | Models: anthropic, and openai for every service that speaks its API, local ones too | on |
 | `lookup` | The tools `about`, `find`, `companies`, `open` and `query` | on |
+| `glossary` | What words mean here and where to read it, from your packs' terms, topics, measures and the views; the tool `terms` | on |
 | `search` | Passages, word search in 17 languages, the tool `search` | on |
 | `meetings` | Which recorded call took place for which meeting of a calendar | on |
 | `brief` | What to know now, for all of us or for one: who waits, what is due, what moved, and the next call with what to know before it | on |

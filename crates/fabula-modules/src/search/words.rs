@@ -42,18 +42,30 @@ impl Words {
         words.collect::<Vec<_>>().join(" ")
     }
 
-    /// What to ask the index: with every word, and with any. None when there is no word.
-    pub fn question(&self, text: &str) -> Option<(String, String)> {
-        let words: Vec<String> = text
-            .unicode_words()
-            .map(|word| {
+    /// What to ask the index: with every word, and with any. Common words are left out, unless there are no others. None when there is no word.
+    pub fn question(
+        &self,
+        text: &str,
+        is_common: impl Fn(&BTreeSet<String>) -> Result<bool>,
+    ) -> Result<Option<(String, String)>> {
+        let words: Vec<BTreeSet<String>> = text.unicode_words().map(|word| self.forms(word)).collect();
+        let mut telling = Vec::new();
+        for forms in &words {
+            if !is_common(forms)? {
+                telling.push(forms);
+            }
+        }
+        let asked = if telling.is_empty() { words.iter().collect() } else { telling };
+        let asked: Vec<String> = asked
+            .into_iter()
+            .map(|forms| {
                 // In quotes a word is only a word: none of the index's own signs can be written.
                 let forms: Vec<String> =
-                    self.forms(word).iter().map(|form| format!("\"{}\"", form.replace('"', ""))).collect();
+                    forms.iter().map(|form| format!("\"{}\"", form.replace('"', ""))).collect();
                 format!("({})", forms.join(" OR "))
             })
             .collect();
-        (!words.is_empty()).then(|| (words.join(" AND "), words.join(" OR ")))
+        Ok((!asked.is_empty()).then(|| (asked.join(" AND "), asked.join(" OR "))))
     }
 }
 
@@ -102,8 +114,12 @@ mod tests {
     #[test]
     fn signs_of_the_index_are_only_words() {
         let words = Words::new(&["en".into()]).unwrap();
-        let (all, _) = words.question("title:x\" OR * NEAR(").unwrap();
+        let none = |_: &BTreeSet<String>| Ok(false);
+        let (all, _) = words.question("title:x\" OR * NEAR(", none).unwrap().unwrap();
         assert!(!all.contains('*') && all.contains("(\"near\")"), "{all}");
-        assert!(words.question("  ... ").is_none());
+        assert!(words.question("  ... ", none).unwrap().is_none());
+        let our = |forms: &BTreeSet<String>| Ok(forms.contains("our"));
+        assert_eq!(words.question("our rates", our).unwrap().unwrap().0, "(\"rate\")");
+        assert_eq!(words.question("our", our).unwrap().unwrap().0, "(\"our\")", "there is no other word");
     }
 }

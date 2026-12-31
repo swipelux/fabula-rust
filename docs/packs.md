@@ -132,6 +132,22 @@ One SELECT (SQLite) over the views that `fabula about` lists, your own among the
 see: the same view gives two people two answers. `about` is what an agent goes by, so say what a row is. What is wrong with a view is told when
 Fabula starts.
 
+## Terms, for `terms`
+
+```toml
+[[terms]]
+id = "take_rate"
+name = "Take rate"
+also = ["our margin"]              # what else people call it
+means = "What we keep of each payment, in percent of its amount."
+views = ["payments"]               # where it is
+query = "select week, take_rate from payments"   # one SELECT that gives it; may be left out
+```
+
+An agent asks `terms` for a word before it writes SQL, and gets the term, a topic, a measure or a view that fits. A query that names a view or
+a column there is not is told which there are. `[modules] glossary = { gaps = "owners" }` counts what was asked for in vain, for that audience alone, in the
+view `gaps`: what is asked for often belongs into a pack. A name that somebody asked for may be among it.
+
 ## Measures, for `snapshot`
 
 ```toml
