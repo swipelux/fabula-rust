@@ -319,13 +319,13 @@ const LABELS: &str = "select distinct l.label from entity_seen s
      where s.item_id = ?1";
 
 /// Those among them that something still says: the config, a person, or a record that is there. A company that the item gives by its name
-/// alone may be another of that name: its labels are not sure.
+/// alone may be another of that name, and whoever may write into a record could put any room there: such labels are not sure.
 const SURE: &str = "select distinct l.label from entity_seen s
      join entity e on e.id = s.entity_id
      join entity same on same.canonical_id = e.canonical_id
      join entity_label l on l.entity_id = same.id
      where s.item_id = ?1 and l.sure = 1
-         and not exists (select 1 from entity_key k where k.entity_id = e.id and k.kind = 'name')";
+         and not exists (select 1 from entity_key k where k.entity_id = e.id and k.kind in ('name', 'room'))";
 
 /// Those of all records that may be the same: some item shows it, against what a person said of others; or a company of which no
 /// domain is known has someone with an address there; or the item gives a name that several go by. That goes from the name to the companies
@@ -333,9 +333,9 @@ const SURE: &str = "select distinct l.label from entity_seen s
 const WIDE: &str = "with recursive near (id) as (
          select entity_id from entity_seen where item_id = ?1
          union select k.b from near cross join entity_link k on k.a = near.id where k.state in ('joined', 'proposed')
-             and (k.rule <> 'a record calls it so' or exists (select 1 from entity_key n where n.entity_id = near.id and n.kind = 'name'))
+             and (k.rule <> 'a record calls it so' or exists (select 1 from entity_key n where n.entity_id = near.id and n.kind in ('name', 'room')))
          union select k.a from near cross join entity_link k on k.b = near.id where k.state in ('joined', 'proposed')
-             and (k.rule <> 'a record calls it so' or exists (select 1 from entity_key n where n.entity_id = near.id and n.kind = 'name')))
+             and (k.rule <> 'a record calls it so' or exists (select 1 from entity_key n where n.entity_id = near.id and n.kind in ('name', 'room'))))
      select distinct l.label from near cross join entity_label l on l.entity_id = near.id";
 
 /// Whether the steps that put labels on have been through the item as it is now.

@@ -294,9 +294,12 @@ pub fn restore(file: &Path, key: &Path, to: Option<&Path>) -> Result<()> {
 pub fn one_or_two(brain: &Brain, a: &str, b: &str, who: Option<&str>, one: bool) -> Result<bool> {
     let who = crate::ask::who(brain, who)?;
     let record = |given: &str| -> Result<String> {
-        let found = brain.store.read(|db| {
+        let mut found = brain.store.read(|db| {
             if given.contains(':') { identity::by_written_key(db, given) } else { identity::by_id(db, given) }
         })?;
+        if let (None, Some(room)) = (&found, given.strip_prefix("room:")) {
+            found = brain.store.write(|tx| identity::room(tx, &brain.config, &brain.store.clock, room))?;
+        }
         found.with_context(|| format!("no record is known as `{given}`"))
     };
     let (a, b) = (record(a)?, record(b)?);

@@ -6,6 +6,7 @@ use fabula_protocol::{Key, Organisation};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::config::Gone;
+pub use crate::names::room;
 use crate::{Clock, Config, Error, Result, audience, id, names, store};
 
 /// Mail providers anyone can have an address at. Such a domain says nothing about a company.
@@ -508,21 +509,31 @@ pub(crate) fn tie(tx: &Transaction<'_>, config: &Config, clock: &Clock, item: &s
             person = find_or_make(tx, config, clock, "person", &party.keys, item)?;
             see(tx, item, person.as_deref(), party.name.as_deref(), &party.keys)?;
             organisation = organisation_of(tx, config, clock, item, &party, us)?;
-            called.extend(called_by(&party, organisation.as_deref()).filter(|_| is_record));
+            if is_record && let Some(organisation) = &organisation {
+                called.extend(called_by(&party, organisation));
+            }
         }
         tx.execute(
             "update party set side = ?3, person_id = ?4, organisation_id = ?5 where item_id = ?1 and ord = ?2",
             params![item, party.ord, side, person, organisation],
         )?;
     }
-    names::told(tx, config, clock, item, &called)
+    names::told(tx, config, clock, item, &called)?;
+    names::said_in(tx, config, clock, item)
 }
 
-/// What a record calls the company of a party that it gives by more than the name.
-fn called_by(party: &StoredParty, organisation: Option<&str>) -> Option<(String, String)> {
-    let stated = party.organisation.as_ref().filter(|stated| !stated.keys.is_empty())?;
-    let name = names::tidy(stated.name.as_deref()?);
-    (!name.is_empty()).then_some((name, organisation?.to_owned()))
+/// What a record calls the company of a party that it gives by more than the name, and the rooms it says are that company's.
+fn called_by(party: &StoredParty, organisation: &str) -> Vec<names::Called> {
+    let Some(stated) = &party.organisation else { return Vec::new() };
+    let of = |kind: &str, value: String| (kind.to_owned(), value, organisation.to_owned());
+    let rooms = stated.keys.iter().filter(|key| key.kind == names::ROOM).map(tidy);
+    let mut called: Vec<names::Called> =
+        rooms.filter(|key| !key.value.is_empty()).map(|key| of(names::ROOM, key.value)).collect();
+    let name = stated.name.as_deref().map(names::tidy).unwrap_or_default();
+    if !name.is_empty() && stated.keys.iter().any(|key| key.kind != names::ROOM) {
+        called.push(of(names::NAME, name));
+    }
+    called
 }
 
 fn organisation_of(
@@ -537,7 +548,10 @@ fn organisation_of(
         return Ok(None);
     }
     let mut stated = party.organisation.clone().unwrap_or_default();
-    stated.keys.retain(|key| key.kind != "domain" || site_domain(config, &key.value).is_some());
+    // A room is a record's word of a company, and no key it goes by: `names::told` has it.
+    stated.keys.retain(|key| {
+        key.kind != names::ROOM && (key.kind != "domain" || site_domain(config, &key.value).is_some())
+    });
     let emails = party.keys.iter().filter(|key| key.kind == "email");
     let domains = emails.filter_map(|key| company_domain(config, &key.value)).map(Key::domain);
     if stated.keys.is_empty() {
@@ -547,7 +561,7 @@ fn organisation_of(
         let found = find_or_make(tx, config, clock, "organisation", &keys, item)?;
         see(tx, item, found.as_deref(), stated.name.as_deref(), &keys)?;
         if let Some(name) = by_name {
-            names::settle(tx, config, clock, &name.value)?;
+            names::settle(tx, config, clock, names::NAME, &name.value)?;
         }
         return Ok(found);
     }

@@ -304,6 +304,20 @@ impl Recipe {
         Ok(self)
     }
 
+    /// Says where the records of a stream name a room of their company.
+    pub fn with_rooms(mut self, rooms: BTreeMap<String, BTreeMap<String, String>>) -> Result<Self, String> {
+        for (name, rooms) in rooms {
+            let parties = &mut self.stream("rooms", &name)?.document.parties;
+            let company = parties
+                .iter_mut()
+                .find(|party| party.organisation.is_some() || !party.organisation_keys.is_empty());
+            let company =
+                company.ok_or_else(|| format!("`rooms`: the records of `{name}` name no company"))?;
+            company.rooms.extend(rooms);
+        }
+        Ok(self)
+    }
+
     fn stream(&mut self, word: &str, name: &str) -> Result<&mut StreamRecipe, String> {
         let known = self.streams.iter().map(|one| &*one.name).collect::<Vec<_>>().join(", ");
         let found = self.streams.iter_mut().find(|stream| stream.name == name);
