@@ -42,7 +42,10 @@ fn sorts(bench: &Bench) {
         let holds: Vec<Value> = ["hiring", "pay", "gossip"]
             .iter()
             .filter(|one| talk.contains(**one))
-            .map(|one| json!({ "matter": one, "quote": one }))
+            .map(|one| {
+                let weight = if talk.contains(&format!("{one} in passing")) { "passing" } else { "told" };
+                json!({ "matter": one, "quote": one, "weight": weight })
+            })
             .collect();
         Ok(said(&json!({ "matters": holds })))
     });
@@ -107,6 +110,19 @@ fn a_talk_shows_to_all_only_when_it_was_sorted_and_holds_nothing_private() {
         .unwrap();
     bench.brain.work(&Stop::default()).unwrap();
     assert!(titles(&bench, "ben").is_empty());
+}
+
+/// Else small talk would keep nearly every talk from those who work with it.
+#[test]
+fn what_only_comes_up_keeps_nothing_back() {
+    let bench = Bench::new(RULES);
+    bench.call("calls", "Terms", "Vic Reed: Our terms, and hiring in passing.");
+    bench.call("calls", "Raise", "Ben Low: My pay, and hiring in passing.");
+    sorts(&bench);
+    bench.take();
+    let holds = "select i.title, s.holds from sorted s join items i on i.id = s.item_id order by 1";
+    assert_eq!(bench.rows("ben", holds), [json!({ "title": "Terms", "holds": "[]" })]);
+    assert_eq!(titles(&bench, "ben"), ["Terms"]);
 }
 
 #[test]
