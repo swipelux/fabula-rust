@@ -164,6 +164,7 @@ pages = { model = "reader" }
 ```toml
 [modules]
 stages = true                                  # how far each company got, by your own ladder
+outcomes = true                                # what became of promises, refusals and open questions, read from later talks
 conflicts = true                               # where two sources disagree, of the fields your pack names
 snapshot = { time_zone = "Europe/Berlin" }     # what changed since last week, and what shows it
 ```

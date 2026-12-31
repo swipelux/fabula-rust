@@ -43,6 +43,22 @@ what = { about = "What it is for, in a few words." }
 Its claim holds them together: `select value ->> 'amount', value ->> 'per' from claims where topic = 'price'`. One part that cannot be so, a word
 that is none of its `values` or an amount that nobody said, and the whole answer is refused. A part that was not said is left out.
 
+What it finds can end later: a promise is kept, a refusal is lifted. Say how, and what shows it:
+
+```toml
+[[questions]]
+id = "promise"
+ask = "What did someone promise to do?"
+many = true
+
+[questions.ends]
+kept = "It was done or delivered, and not only promised once more."
+withdrawn = "One side says that it no longer stands."
+```
+
+With `[modules] outcomes = true` later talks with the same company are read for it, and the view `matters` and the tool of that name tell what is
+`open`, what ended, and by which words. `ends` changes nothing in how the question is asked, so nothing is read again for it.
+
 An answer counts only with a quote that stands in the text. When you change a question, what was read is read again; with
 `reading = { on_change = "keep" }` it waits until you run `fabula rerun read`.
 

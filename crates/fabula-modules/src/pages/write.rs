@@ -35,13 +35,17 @@ pub struct Material {
 }
 
 impl Material {
-    pub fn gather(store: &Store, reader: &Reader, entity: &str) -> Result<Option<Self>> {
+    /// `matters` says whether there is a view that tells what became of promises: one that was kept is nothing to write of any more.
+    pub fn gather(store: &Store, reader: &Reader, entity: &str, matters: bool) -> Result<Option<Self>> {
         let about = reader.query("select name, kind from entities where id = ?1", &[&entity], 1)?.rows.pop();
         let Some(about) = about else { return Ok(None) };
+        let open =
+            if matters { "and c.id not in (select id from matters where state <> 'open')" } else { "" };
         let claims = reader.query(
-            "select c.id, c.kind, c.topic, c.value, c.side, substr(coalesce(c.at, c.made_at), 1, 10) as day,
+            &format!("select c.id, c.kind, c.topic, c.value, c.side, substr(coalesce(c.at, c.made_at), 1, 10) as day,
                     (select json_group_array(v.quote) from evidence v where v.thing_id = c.id and v.quote is not null) as words
-             from claims c where c.entity_id = ?1 order by coalesce(c.at, c.made_at) desc, c.id",
+             from claims c where c.entity_id = ?1 and c.topic not like '%.end' {open}
+             order by coalesce(c.at, c.made_at) desc, c.id"),
             &[&entity],
             200,
         )?;

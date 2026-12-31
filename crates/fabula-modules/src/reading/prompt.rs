@@ -185,8 +185,12 @@ pub struct OnePart {
     pub value: String,
 }
 
-/// The answers in a reply. A reply that is cut or of another form is a failed reading, never "nothing was said".
 pub fn answers(reply: &Reply) -> Result<Answers> {
+    form(reply)
+}
+
+/// What a reply holds. One that is cut or of another form is a failed reading, never "nothing was said".
+pub fn form<T: serde::de::DeserializeOwned>(reply: &Reply) -> Result<T> {
     if reply.cut {
         return Err(Error::broken("the model's answer was cut off"));
     }

@@ -221,7 +221,10 @@ impl Write {
     }
 
     fn write_one(&self, brain: &Brain, reader: &Reader, audience: i64, entity: &str) -> Result<Wrote> {
-        let Some(material) = Material::gather(&brain.store, reader, entity)? else { return Ok(Wrote::Same) };
+        let matters = brain.registry.views.iter().any(|view| view.name == "matters");
+        let Some(material) = Material::gather(&brain.store, reader, entity, matters)? else {
+            return Ok(Wrote::Same);
+        };
         let sections = serde_json::to_string(&self.sections)?;
         let made_with = id::hash_parts(&[
             VERSION,
@@ -337,7 +340,7 @@ fn page(asking: &Asking<'_>, ask: Ask) -> Result<Answer> {
     )?;
     // Every answer, but for what a person has set right.
     let claims = asking.reader.query(
-        "select id, topic, value, kind, side, at from claims c where entity_id = ?1 and not (kind = 'said' and exists (
+        "select id, topic, value, kind, side, at from claims c where entity_id = ?1 and topic not like '%.end' and not (kind = 'said' and exists (
              select 1 from claims d where d.entity_id = c.entity_id and d.topic = c.topic and d.kind = 'decided'))
          order by topic, at desc",
         &[&entity],
