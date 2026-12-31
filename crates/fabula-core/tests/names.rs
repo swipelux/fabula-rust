@@ -222,6 +222,29 @@ fn what_a_name_held_back_stays_so_when_it_fits_two_or_its_record_is_gone() {
     assert_eq!(bench.titles("ben"), ["Lake", "Terms"]);
 }
 
+/// The program starts for each question asked on the command line. Nothing but another list of sources makes it look at every name anew.
+#[test]
+fn a_start_with_the_same_sources_does_not_go_through_all_names() {
+    let bench = bench();
+    bench.source("crm").put("lake", record("Lake", "lake.test"));
+    bench.source("chat").put("a", talk("Hello", "vic", "Lake"));
+    bench.take("crm");
+    bench.take("chat");
+    let links = "select count(*) from entity_link where rule = 'a record calls it so'";
+    // A trace: were the names looked at, the link would be made again.
+    let bench = bench.restart(ToOwned::to_owned);
+    bench.brain.store.write(|tx| Ok(tx.execute("delete from entity_link", [])?)).unwrap();
+    let bench = bench.restart(ToOwned::to_owned);
+    assert_eq!(bench.count(links), 0);
+    let bench = bench.restart(|config| {
+        format!(
+            "{config}[sources.more]\nadapter = 'folder'\naudience = 'everyone'\nconfig = {{ path = '.' }}\n"
+        )
+        .replace("adapter = 'folder'", "adapter = 'script'")
+    });
+    assert_eq!(bench.count(links), 1);
+}
+
 #[test]
 fn a_record_that_is_gone_or_whose_source_was_taken_out_names_nobody() {
     let bench = Bench::new(&["crm", "old", "chat"], "");
