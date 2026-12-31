@@ -131,7 +131,8 @@ fields = { opportunities = { region = "region" } }                              
 - **A company's channel:** when your CRM has a field with the channel of each customer, `rooms = { companies = { chat = "slackChannelId" } }` ties all
   that is said there to the company, also on days when only your own people wrote. `chat` is the name of your Slack source, and the field holds the
   channel's id or its address. When people from outside write there and none is of that company, or two companies name one channel, it is
-  tied to none. A person can say it too: `fabula join room:chat/C0123 domain:lake.example`. A tie like this only holds back: it never opens a channel.
+  tied to none. A person can say it too: `fabula join room:chat/C0123 domain:lake.example`, or
+  the tool `belongs`, which takes a single talk too. A tie like this only holds back: it never opens a channel.
 - **Whoever owns a deal or a task** is told as `owner`. Mails and meetings that Twenty syncs are not read: read the mailboxes themselves.
 
 **Attio:** `recipe = "attio"` reads companies, people and deals, all of them each time, so `every = "6h"` is enough.

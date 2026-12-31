@@ -7,7 +7,7 @@ use fabula_core::evidence::{self, Evidence};
 use fabula_core::protocol::{Document, Key, Party, Segment};
 use fabula_core::registry::{Answer, Asking, Span, Tool};
 use fabula_core::rusqlite::Transaction;
-use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, audience, id};
+use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, audience, id, identity};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -60,6 +60,19 @@ impl Module for Statements {
                         "audience": audience
                     } }),
                 correct,
+            )
+            .that_writes(),
+        );
+        registry.tool(
+            Tool::new(
+                "belongs",
+                "Says which company a talk is of, or all that is said in a channel, when nothing in it shows that: a mail from a private address, a call that \
+                 names nobody. Your word stands over what a record says. It can only hold something back from somebody, and never opens it.",
+                json!({ "type": "object", "additionalProperties": false, "required": ["id"], "properties": {
+                    "id": { "type": "string", "description": "The id of an item, or a channel as `source/channel`, such as `chat/C0123`" },
+                    "company": { "type": "string", "description": "The id of the company. Without it: that it is not of whom it is held to be" }
+                } }),
+                belongs,
             )
             .that_writes(),
         );
@@ -123,6 +136,49 @@ struct Correct {
 struct Retract {
     id: String,
     why: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Belongs {
+    id: String,
+    company: Option<String>,
+}
+
+fn belongs(asking: &Asking<'_>, ask: Belongs) -> Result<Answer> {
+    let id = ask.id.trim();
+    let room = if id::kind(id) == Some("item") {
+        asking.brain.call(asking.who, "open", json!({ "id": id, "lines": 1 }))?;
+        format!("item/{id}")
+    } else {
+        // Only one of which they may read something: that there is a channel is not told to others.
+        let (source, stream) = id
+            .split_once('/')
+            .ok_or_else(|| Error::refused("give the id of an item, or `source/channel`"))?;
+        let one = asking.brain.store.read(|db| {
+            let mut statement =
+                db.prepare("select id from item where source = ?1 and stream = ?2 and shown = 1")?;
+            let rows = statement.query_map([source, stream], |row| row.get(0))?;
+            Ok(rows.collect::<fabula_core::rusqlite::Result<Vec<String>>>()?)
+        })?;
+        let sees = "select 1 from items where id in (select value from json_each(?1))";
+        if asking.reader.query(sees, &[&serde_json::to_string(&one)?], 1)?.rows.is_empty() {
+            return Err(Error::refused(format!("nothing you may read was said in `{id}`")));
+        }
+        id.to_owned()
+    };
+    if let Some(company) = &ask.company {
+        let opened = asking.brain.call(asking.who, "open", json!({ "id": company }))?.result;
+        if opened["kind"] != "organisation" {
+            return Err(Error::refused(format!("`{company}` is no company")));
+        }
+    }
+    let (config, clock) = (&asking.brain.config, &asking.brain.store.clock);
+    asking
+        .brain
+        .store
+        .write(|tx| identity::give(tx, config, clock, &room, ask.company.as_deref(), &asking.who.name))?;
+    Ok(Answer::of(json!({ "id": ask.id, "company": ask.company })))
 }
 
 fn tell(asking: &Asking<'_>, ask: Tell) -> Result<Answer> {

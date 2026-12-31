@@ -6,7 +6,8 @@
 //!
 //! A record may also say that a room is a company's: a channel of a chat, by its id. That goes the same way, with a record for the room and
 //! the key `room:<source>/<stream>`, and all that is said there is then of that company, also on a day when only we spoke. Whoever speaks
-//! there from outside is the better proof: when they are all of others, the room only may be the company's.
+//! there from outside is the better proof: when they are all of others, the room only may be the company's. A single talk of which a person says
+//! whose it is has a room of its own, `room:item/<its id>`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,12 +15,16 @@ use fabula_protocol::Key;
 use rusqlite::{Connection, OptionalExtension, Transaction};
 
 use crate::identity::{self, Link};
-use crate::{Clock, Config, Result, audience, store};
+use crate::{Clock, Config, Error, Result, audience, store};
 
 /// The kind of such a key.
 pub const NAME: &str = "name";
 /// The kind of the key of a room: the value is `source/stream`.
 pub const ROOM: &str = "room";
+/// In place of a source: the room of one item alone.
+const ONE_ITEM: &str = "item";
+/// The items of a room, by the two halves of its name.
+const SAID_THERE: &str = "(i.source = ?3 and i.stream = ?4 or ?3 = 'item' and i.id = ?4)";
 /// Why a name and a company are one, or may be. `audience.rs` has it in its SQL too.
 pub(crate) const CALLED: &str = "a record calls it so";
 
@@ -297,14 +302,18 @@ fn others_speak(
 fn seat(tx: &Transaction<'_>, room: &str, alone: &str, on: bool) -> Result<Vec<String>> {
     let Some((source, stream)) = room.split_once('/') else { return Ok(Vec::new()) };
     let sql = if on {
-        "insert into entity_seen (item_id, entity_id, name, key_kind, key_value)
-         select i.id, ?1, '', 'room', ?2 from item i join document d on d.item_id = i.id where i.source = ?3 and i.stream = ?4
-         on conflict do nothing returning item_id"
+        format!(
+            "insert into entity_seen (item_id, entity_id, name, key_kind, key_value)
+             select i.id, ?1, '', 'room', ?2 from item i join document d on d.item_id = i.id where {SAID_THERE}
+             on conflict do nothing returning item_id"
+        )
     } else {
-        "delete from entity_seen where entity_id = ?1 and key_kind = 'room' and key_value = ?2
-             and item_id in (select id from item where source = ?3 and stream = ?4) returning item_id"
+        format!(
+            "delete from entity_seen where entity_id = ?1 and key_kind = 'room' and key_value = ?2
+                 and item_id in (select i.id from item i where {SAID_THERE}) returning item_id"
+        )
     };
-    let mut statement = tx.prepare_cached(sql)?;
+    let mut statement = tx.prepare_cached(&sql)?;
     let rows = statement.query_map([alone, room, source, stream], |row| row.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -312,7 +321,7 @@ fn seat(tx: &Transaction<'_>, room: &str, alone: &str, on: bool) -> Result<Vec<S
 /// The record of a room that a person says something of. None when nothing we hold was said there.
 pub fn room(tx: &Transaction<'_>, config: &Config, clock: &Clock, written: &str) -> Result<Option<String>> {
     let Some((source, stream)) = written.split_once('/') else { return Ok(None) };
-    let item = "select id from item where source = ?1 and stream = ?2 limit 1";
+    let item = "select id from item where source = ?1 and stream = ?2 or ?1 = 'item' and id = ?2 limit 1";
     let item: Option<String> = tx.query_row(item, [source, stream], |row| row.get(0)).optional()?;
     let Some(item) = item else { return Ok(None) };
     identity::find_or_make(tx, config, clock, "organisation", &[Key::new(ROOM, written)], &item)
@@ -322,7 +331,50 @@ pub fn room(tx: &Transaction<'_>, config: &Config, clock: &Clock, written: &str)
 pub(crate) fn said_in(tx: &Transaction<'_>, config: &Config, clock: &Clock, item: &str) -> Result<()> {
     let room = "select source || '/' || stream from item where id = ?1";
     let room: String = tx.prepare_cached(room)?.query_row([item], |row| row.get(0))?;
-    settle(tx, config, clock, ROOM, &room)
+    settle(tx, config, clock, ROOM, &room)?;
+    settle(tx, config, clock, ROOM, &format!("{ONE_ITEM}/{item}"))
+}
+
+/// Gives a room to a company on somebody's word, in place of whomever it was given to before; or, with no company, says that it is not that of those
+/// who have it. Their word stands against every record.
+pub fn give(
+    tx: &Transaction<'_>,
+    config: &Config,
+    clock: &Clock,
+    written: &str,
+    company: Option<&str>,
+    by: &str,
+) -> Result<()> {
+    let nothing = || Error::refused("nothing that is held was said there");
+    let room = room(tx, config, clock, written)?.ok_or_else(nothing)?;
+    let theirs = company
+        .map(|company| identity::cluster_without(tx, company, CALLED))
+        .transpose()?
+        .unwrap_or_default();
+    let held = {
+        let mut statement = tx.prepare_cached(
+            "select b from entity_link where a = ?1 and state = 'joined' union select a from entity_link where b = ?1 and state = 'joined'",
+        )?;
+        let rows = statement.query_map([&room], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<Vec<String>>>()?
+    };
+    for other in held.iter().filter(|other| !theirs.contains(*other)) {
+        identity::part(tx, config, clock, &room, other, by)?;
+    }
+    let Some(company) = company else { return Ok(()) };
+    let link = Link { rule: "told whose it is", by, item: None };
+    identity::join(tx, config, clock, &room, company, &link).map(|_| ())
+}
+
+/// Whether a record stands for one company only, by its name or its room, and has one already that is not among these. To join it to a second would
+/// make the two companies one.
+pub(crate) fn is_anothers(connection: &Connection, record: &str, these: &BTreeSet<String>) -> Result<bool> {
+    let alone = "select exists (select 1 from entity_key where entity_id = ?1 and kind in (?2, ?3))";
+    if !connection.prepare_cached(alone)?.query_row([record, NAME, ROOM], |row| row.get::<_, bool>(0))? {
+        return Ok(false);
+    }
+    let has = identity::cluster_without(connection, record, CALLED)?;
+    Ok(has.iter().any(|one| one != record && !these.contains(one)))
 }
 
 /// Each company that records call so, how it stands to the name, and a record that says it. None once a person said whose the name is, and

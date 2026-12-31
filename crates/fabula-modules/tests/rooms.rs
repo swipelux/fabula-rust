@@ -56,3 +56,57 @@ fn rooms_of_records_that_name_no_company_are_refused() {
         bench.brain.collect("crm", false, false, &Stop::default()).map(|_| ()).unwrap_err().to_string();
     assert!(said.contains("name no company"), "{said}");
 }
+
+#[test]
+fn a_person_says_of_a_talk_whose_it_is_and_it_stays_so_when_it_is_read_again() {
+    let bench = Bench::new("");
+    bench.call("calls", "Known", "Vic Reed: Hello.");
+    let talk = |folder: &str, name: &str, words: &[&str]| {
+        let parties = json!([{ "name": "Ben Low", "keys": [{ "kind": "email", "value": "ben@acme.test" }] }, { "name": "Kim", "keys": [{ "kind": "handle", "value": "kim" }] }]);
+        let said: Vec<_> = words.iter().map(|text| json!({ "speaker": 1, "text": text })).collect();
+        let talk = json!({ "kind": "conversation", "channel": "call", "title": name, "at": "2026-01-02T00:00:00Z", "parties": parties, "segments": said });
+        std::fs::write(bench.folder.path().join(format!("{folder}/{name}.json")), talk.to_string()).unwrap();
+    };
+    talk("calls", "Private address", &["We want ten."]);
+    talk("board", "Of the owners", &["We want ten."]);
+    bench.take();
+    let fund = bench.fund();
+    let of_fund = |who: &str| -> Vec<String> {
+        let sql = format!(
+            "select i.title from items i join entity_items e on e.item_id = i.id where e.entity_id = '{fund}' order by 1"
+        );
+        bench.rows(who, &sql).iter().map(|row| row["title"].as_str().unwrap().to_owned()).collect()
+    };
+    let item = |title: &str| {
+        bench.rows("ann", &format!("select id from items where title = '{title}'"))[0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (open, hidden) = (item("Private address"), item("Of the owners"));
+    assert_eq!(of_fund("ann"), ["Known"]);
+    bench.run("ben", "belongs", json!({ "id": open, "company": fund })).unwrap();
+    assert_eq!(of_fund("ben"), ["Known", "Private address"]);
+    // It is read anew, and her word stands.
+    talk("calls", "Private address", &["We want ten.", "And ten more."]);
+    bench.take();
+    assert_eq!(of_fund("ben"), ["Known", "Private address"]);
+    bench.run("ben", "belongs", json!({ "id": open })).unwrap();
+    assert_eq!(of_fund("ben"), ["Known"]);
+
+    let kim =
+        bench.rows("ben", "select person_id as id from parties where name = 'Kim' limit 1")[0]["id"].clone();
+    for wrong in [
+        json!({ "id": hidden, "company": fund }),
+        json!({ "id": "board/files", "company": fund }),
+        json!({ "id": "nowhere/files", "company": fund }),
+        json!({ "id": open, "company": kim }),
+    ] {
+        assert!(bench.run("ben", "belongs", wrong.clone()).is_err(), "{wrong}");
+    }
+    bench.run("ann", "belongs", json!({ "id": "board/files", "company": fund })).unwrap();
+    assert_eq!(
+        (of_fund("ann"), of_fund("ben")),
+        (vec!["Known".to_owned(), "Of the owners".to_owned()], vec!["Known".to_owned()])
+    );
+}
