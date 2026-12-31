@@ -10,12 +10,15 @@ use fabula_protocol::Key;
 use rusqlite::{Connection, Transaction};
 
 use crate::identity::{self, Link};
-use crate::{Clock, Config, Result, audience};
+use crate::{Clock, Config, Result, audience, store};
 
 /// The kind of such a key.
 pub const NAME: &str = "name";
 /// Why a name and a company are one, or may be. `audience.rs` has it in its SQL too.
 pub(crate) const CALLED: &str = "a record calls it so";
+
+/// The sources in the config when all names were last looked at.
+const SOURCES_THEN: &str = "names_sources";
 
 /// What says how a company is set up and not how it is called.
 const FORMS: &[&str] = &[
@@ -175,7 +178,14 @@ pub(crate) fn settle_these(
 }
 
 /// Looks whose name it is now, for all names that talks gave. When the config names other sources than before, their records count no more.
+///
+/// Only then: the program starts for each question on the command line, and there may be thousands of names.
 pub(crate) fn settle_all(tx: &Transaction<'_>, config: &Config, clock: &Clock) -> Result<()> {
+    let sources = serde_json::to_string(&config.sources.keys().collect::<Vec<_>>())?;
+    if store::get(tx, SOURCES_THEN)?.as_ref() == Some(&sources) {
+        return Ok(());
+    }
+    store::set(tx, SOURCES_THEN, &sources)?;
     let names = {
         let mut statement = tx.prepare("select value from entity_key where kind = ?1")?;
         let rows = statement.query_map([NAME], |row| row.get(0))?;
@@ -187,15 +197,16 @@ pub(crate) fn settle_all(tx: &Transaction<'_>, config: &Config, clock: &Clock) -
     Ok(())
 }
 
+/// What a name is linked to. By each end on its own: asked for both at once SQLite would go through all links there are.
+const HELD: &str = "select b, state from entity_link where a = ?1 and rule = ?2 and by = 'fabula'
+     union all select a, state from entity_link where b = ?1 and rule = ?2 and by = 'fabula'";
+
 /// Joins a name to the one company that goes by it. With each of several, and with one whose record is gone, it only may be one.
 pub(crate) fn settle(tx: &Transaction<'_>, config: &Config, clock: &Clock, name: &str) -> Result<()> {
     let Some(alone) = identity::by_written_key(tx, &format!("{NAME}:{name}"))? else { return Ok(()) };
     let wanted = whose(tx, config, name, &alone)?;
     let held: BTreeMap<String, String> = {
-        let mut statement = tx.prepare_cached(
-            "select case when a = ?1 then b else a end, state from entity_link
-             where ?1 in (a, b) and rule = ?2 and by = 'fabula'",
-        )?;
+        let mut statement = tx.prepare_cached(HELD)?;
         let rows = statement.query_map([&alone, CALLED], |row| Ok((row.get(0)?, row.get(1)?)))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
@@ -263,7 +274,23 @@ fn whose<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::tidy;
+    use super::{HELD, tidy};
+    use crate::{Clock, Store};
+
+    /// A CRM brings a hundred thousand links, and each name is looked up among them.
+    #[test]
+    fn a_name_is_looked_up_by_an_index() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(&folder.path().join("fabula.db"), Clock::default()).unwrap();
+        let plan = store.read(|db| {
+            let mut statement = db.prepare(&format!("explain query plan {HELD}"))?;
+            let lines = statement.query_map(["x", "y"], |row| row.get::<_, String>(3))?;
+            Ok(lines.collect::<rusqlite::Result<Vec<_>>>()?)
+        });
+        let plan = plan.unwrap();
+        assert_eq!(plan.iter().filter(|line| line.contains("USING")).count(), 2, "{plan:?}");
+        assert!(!plan.iter().any(|line| line.starts_with("SCAN")), "{plan:?}");
+    }
 
     #[test]
     fn a_name_is_one_however_it_is_written() {
