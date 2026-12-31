@@ -34,11 +34,25 @@ pub(crate) fn sync(tx: &Transaction<'_>, config: &Config, clock: &Clock) -> Resu
             )?;
         }
     }
+    store::set(tx, LABELS_KEPT, &serde_json::to_string(&labels_kept(config))?)?;
     let rules = mark(config);
     let same = store::get(tx, "visibility")?.as_deref() == Some(rules);
     store::set(tx, "visibility", rules)?;
     let unsettled = format!("select id from item where why in ('{NOT_LABELLED}', '{OLDER}')");
     decide_each(tx, config, clock, if same { &unsettled } else { "select id from item" })
+}
+
+/// For each label a rule asks for, whom such rules let read.
+pub(crate) const LABELS_KEPT: &str = "labels_kept";
+
+fn labels_kept(config: &Config) -> BTreeMap<&String, BTreeSet<&String>> {
+    let mut kept: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+    for rule in &config.visibility.rules {
+        if let Some(label) = &rule.when.label {
+            kept.entry(label).or_default().insert(&rule.audience);
+        }
+    }
+    kept
 }
 
 /// How a model's `audiences` names all that a source has a list of readers for: mails, meetings, private channels.
@@ -113,6 +127,8 @@ struct Facts {
     /// Those of records that may be the same, which nobody knows.
     others: BTreeSet<String>,
     labelled: Labelled,
+    /// Who of ours took part, by how they are listed. Looked up only when a rule asks for a person.
+    ours: BTreeSet<String>,
     /// The audience it showed to before its text changed, when it names no company that it did not name then.
     stays_for: Option<i64>,
 }
@@ -392,6 +408,7 @@ fn facts(connection: &Connection, config: &Config, item: &str) -> Result<Facts> 
                     doubted,
                     others,
                     labelled,
+                    ours: BTreeSet::new(),
                     stays_for: row.get(10)?,
                 },
                 row.get::<_, String>(3)?,
@@ -405,7 +422,19 @@ fn facts(connection: &Connection, config: &Config, item: &str) -> Result<Facts> 
         }
         other => other,
     };
-    Ok(Facts { readers, ..facts })
+    let ours = if config.has_person_rules() { ours_in(connection, config, item)? } else { BTreeSet::new() };
+    Ok(Facts { readers, ours, ..facts })
+}
+
+/// Who of ours took part in an item, each known by an address or another key of theirs.
+fn ours_in(connection: &Connection, config: &Config, item: &str) -> Result<BTreeSet<String>> {
+    let sql = "select key.value ->> 'kind', key.value ->> 'value' from party p, json_each(p.keys) key where p.item_id = ?1";
+    let mut statement = connection.prepare_cached(sql)?;
+    let keys = statement.query_map([item], |row| {
+        let (kind, value): (String, String) = (row.get(0)?, row.get(1)?);
+        Ok(if kind == "email" { value } else { format!("{kind}:{value}") })
+    })?;
+    whose_then(connection, config, item, &keys.collect::<rusqlite::Result<Vec<String>>>()?)
 }
 
 /// Whom of ours a source's list means. An address counts for whoever had it at the item's time: a mail to Sam Hill is not for the Sam who
@@ -495,7 +524,8 @@ fn choose_by(config: &Config, facts: &Facts, labels: &BTreeSet<String>) -> Choic
     }
     let mut rules = config.visibility.rules.iter().enumerate();
     // Whoever told something to Fabula said who may read it. A rule can hold it back; it cannot give it to others.
-    let rule = rules.find(|(_, rule)| (!own || rule.audience == "held") && fits(&rule.when, facts, labels));
+    let rule =
+        rules.find(|(_, rule)| (!own || rule.audience == "held") && fits(config, &rule.when, facts, labels));
     let source = match config.sources.get(&facts.source) {
         Some(source) => source.audience.clone(),
         // What was told to Fabula itself names its audience as its stream.
@@ -521,7 +551,7 @@ fn choose_by(config: &Config, facts: &Facts, labels: &BTreeSet<String>) -> Choic
     }
 }
 
-fn fits(when: &When, facts: &Facts, labels: &BTreeSet<String>) -> bool {
+fn fits(config: &Config, when: &When, facts: &Facts, labels: &BTreeSet<String>) -> bool {
     let is = |wanted: &Option<String>, held: &str| wanted.as_ref().is_none_or(|wanted| wanted == held);
     let words = |text: &str| -> Vec<String> {
         let lower = text.to_lowercase();
@@ -541,6 +571,9 @@ fn fits(when: &When, facts: &Facts, labels: &BTreeSet<String>) -> bool {
         && (is(&when.stream, &facts.stream) || when.stream == facts.stream_title)
         && is(&when.channel, &facts.channel)
         && when.label.as_ref().is_none_or(|label| labels.contains(label))
+        && when.person.as_ref().is_none_or(|name| {
+            config.people.get(name).is_some_and(|person| facts.ours.contains(&person.listed_as(name)))
+        })
         && (when.title_words.is_empty() || when.title_words.iter().any(stands))
 }
 

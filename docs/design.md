@@ -118,7 +118,7 @@ state in one transaction, so a crash can leave a step undone, never half done.
 
 ## Audiences
 
-Each item has one audience, chosen by code from ordered rules in the config: by source, stream (its id, or what people call it), entity label or word.
+Each item has one audience, chosen by code from ordered rules in the config: by source, stream (its id, or what people call it), entity label, person of yours who took part, or word.
 Where the source itself says who may read an item, that list is its audience. What no rule covers is **held**: counted,
 never shown, never sent to a model.
 
@@ -138,6 +138,11 @@ that can lag.
   there, and a label whose records name no company. `title_words` takes words and several words in a row: `["confidential", "term sheet"]`.
 - **A label is a company's.** What someone of it sends from a private address does not get it. List such an address:
   `[modules.labels] list = { investor = ["email:vic@home.example"] }`.
+- **A label is not told to whom it keeps things from.** With `when = { label = "investor" }` and `audience = "owners"`, others who meet the
+  company, as in a channel all may read, do not see the label, nor a stage that rests on it.
+- **What a person of yours took part in** can go by a rule of its own: `when = { source = "mail", person = "ann" }`, by the name under
+  `[people]`. They wrote it, got it or were asked to it, by an address or a key of theirs; an address counts for whoever had it at the time.
+  Rules above it make the exceptions: `when = { source = "mail", label = "customer" }` with `audience = "everyone"`.
 - **A stream its source no longer names is held,** and so is a source that is no longer in the config: nobody keeps true any more what it
   said of its readers. To stop reading a source and go on showing it, set `enabled = false`; it then stays as it was last.
 - **A source's own list names addresses, and an address can go to another person.** When the config gives one to another name, what was

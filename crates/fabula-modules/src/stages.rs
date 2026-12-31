@@ -118,7 +118,7 @@ fn sign(sign: &Sign) -> Result<String> {
                     l.item_id as rests_on
              from main.entity_label l
              cross join main.entity e on e.id = l.entity_id left join main.item i on i.id = l.item_id
-             where e.kind = 'organisation' and l.label = {} and (l.item_id is null or {{shown i}}) and exists (
+             where e.kind = 'organisation' and l.label = {} and {{told l}} and (l.item_id is null or {{shown i}}) and exists (
                  select 1 from main.entity_seen s join main.entity same on same.id = s.entity_id
                  join main.item i on i.id = s.item_id where same.canonical_id = e.canonical_id and {{shown i}})",
             text(label)?

@@ -892,6 +892,20 @@ fn a_label_is_a_stage_and_a_meeting_still_to_come_is_none() {
     assert!(bench.rows("ben", "select * from stages").is_empty(), "ben does not know of either");
 }
 
+/// All may read the calls. That a label keeps other things back shows by no stage either.
+#[test]
+fn a_stage_by_a_label_that_keeps_things_back_is_not_told_to_those_it_keeps_them_from() {
+    let bench = with_ladder(
+        "[modules]\nstages = true\nlabels = { list = { client = ['domain:fund.test'] } }\n\
+         [[visibility.rules]]\nwhen = { source = 'calls' }\naudience = 'everyone'\n\
+         [[visibility.rules]]\nwhen = { label = 'client' }\naudience = 'owners'\n",
+    );
+    bench.call("calls", "intro", "Vic: Hello.");
+    bench.take();
+    assert_eq!(bench.stage("ann"), "won");
+    assert_eq!(bench.stage("ben"), "talked");
+}
+
 #[test]
 fn two_sources_that_disagree_are_a_question_until_a_person_settles_it() {
     let bench = with_ladder("[modules]\nconflicts = true");
