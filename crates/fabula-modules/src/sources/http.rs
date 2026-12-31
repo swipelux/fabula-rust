@@ -46,6 +46,9 @@ struct Config {
     /// Another place for the date of a stream's documents: a deal's day it came to its stage, where the company keeps one.
     #[serde(default)]
     at: BTreeMap<String, String>,
+    /// Where a record names a room of its company, such as a channel of a chat: by stream, the source of that room and the place of its id.
+    #[serde(default)]
+    rooms: BTreeMap<String, BTreeMap<String, String>>,
     /// More to ask a list with, by stream, beside what the recipe asks.
     #[serde(default)]
     query: BTreeMap<String, BTreeMap<String, String>>,
@@ -75,7 +78,10 @@ impl AdapterKind for Http {
                     "fields": { "type": "object", "description": "Fields of your own, by stream, beside those of the recipe: \
                                 { deals = { region = \"custom.region\" } }" },
                     "query": { "type": "object", "description": "More to ask a stream's list with: { deals = { pipeline = \"sales\" } }" },
-                    "at": { "type": "object", "description": "Another place for a stream's date: { deals = \"custom.in_stage_since\" }" }
+                    "at": { "type": "object", "description": "Another place for a stream's date: { deals = \"custom.in_stage_since\" }" },
+                    "rooms": { "type": "object", "description": "Where a record names a channel of its company, by stream: the source of \
+                               the channel and the place of its id: { companies = { chat = \"slackChannelId\" } }. What is said there \
+                               is then of that company" }
                 }
             }),
             secrets: vec![SecretSpec {
@@ -97,6 +103,7 @@ impl AdapterKind for Http {
         let recipe = recipe
             .filled(&config.vars)
             .and_then(|recipe| recipe.with(config.fields, config.at, config.query))
+            .and_then(|recipe| recipe.with_rooms(config.rooms))
             .map_err(wrong)?;
         let pause = std::time::Duration::from_millis(recipe.pause_ms);
         let secrets = json!(source.secrets);
@@ -134,7 +141,10 @@ impl AdapterKind for Http {
             all.extend(vars.as_object().cloned().unwrap_or_default());
             vars = all.into();
         }
-        Ok(json!([shape::documents(&recipe["streams"]), vars, own("fields"), own("at")]).to_string())
+        let mut shapes = vec![json!(shape::documents(&recipe["streams"])), vars, own("fields"), own("at")];
+        // Named only where there are some, so that nothing is made again for who has none.
+        shapes.extend(Some(own("rooms")).filter(|rooms| !rooms.is_null()));
+        Ok(json!(shapes).to_string())
     }
 }
 

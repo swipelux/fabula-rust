@@ -49,7 +49,9 @@ domain = "company.domain"
 **Built-in recipes** need no file: `config = { recipe = "attio" }`. There are `attio`, `calendly`, `docusign`, `github-releases`, `granola`,
 `heyreach`, `stripe` and `twenty`. Each was run against the real service, and a new one is taken only when it was. To add fields you made yourself, name
 them by stream: `config = { recipe = "twenty", fields = { opportunities = { region = "region" } } }`. `at = { opportunities = "inStageSince" }` takes the
-date of a stream's records from another place, and `query = { opportunities = { filter = "…" } }` asks its list for less. To change more, copy
+date of a stream's records from another place, and `query = { opportunities = { filter = "…" } }` asks its list for less. `rooms = { companies = { chat =
+"slackChannelId" } }` says that a company's record names its channel of the source `chat`, by the id or the address ([how that ties what is said
+there](sources.md#a-crm)). To change more, copy
 [its file](../crates/fabula-modules/recipes) beside your config: your own comes first.
 
 - **A place** is a dotted path: `company.domain`, `emails.0`. For the addresses, domains and keys of one party `*` takes every one of a

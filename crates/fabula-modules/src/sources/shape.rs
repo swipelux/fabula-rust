@@ -133,6 +133,12 @@ fn units(currency: &str) -> f64 {
     }
 }
 
+/// The key of a room, by its id or by the address of its page: `https://acme.slack.com/archives/C0123` is `C0123`.
+fn room(source: &str, written: &str) -> Option<Key> {
+    let id = written.split(['?', '#']).next()?.trim().trim_end_matches('/').rsplit('/').next()?;
+    (!id.is_empty()).then(|| Key::new("room", format!("{source}/{id}")))
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartyShape {
@@ -154,6 +160,9 @@ pub struct PartyShape {
     pub domain: Option<String>,
     #[serde(default)]
     pub organisation_keys: BTreeMap<String, String>,
+    /// Rooms of the organisation, such as a channel of a chat: the source, and the place of the room's id or address.
+    #[serde(default)]
+    pub rooms: BTreeMap<String, String>,
 }
 
 /// A key by its kind. `linkedin` is the address of a person's page, which every tool writes in a way of its own: it becomes
@@ -376,6 +385,9 @@ impl PartyShape {
         own.extend(each(&self.email).filter(|email| email.contains('@')).map(Key::email));
         let mut theirs = keys(&self.organisation_keys);
         theirs.extend(each(&self.domain).map(Key::domain));
+        theirs.extend(self.rooms.iter().flat_map(|(source, place)| {
+            texts_at(record, place).into_iter().filter_map(move |written| room(source, &written))
+        }));
         let organisation = Organisation { name: get(&self.organisation), keys: theirs };
         let organisation = Some(organisation).filter(|one| one.name.is_some() || !one.keys.is_empty());
         let party = Party {
