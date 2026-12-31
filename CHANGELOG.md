@@ -5,6 +5,10 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **Next steps** (module `tasks`): a task has an `owner`, and one `about` a company shows where that company is opened. With `until`, a stage of your
+  ladder, it is done by itself when the company comes to that stage after the task was made, such as when the contract is signed, and names what
+  shows it. It is done only by what everybody who sees the task may read. New: `change`, `reopen`, `list` for one owner or one company, and the view
+  `stage_signs`, with every sign of a stage and not only the first. `due` takes a day and nothing else now.
 - **Who waits for an answer** (`waiting`, on by default): they for ours, or we for theirs, by mail and in messages. A thread of mails is one talk,
   thanks and a no ask for nothing, and whoever of ours has spoken with the company since, in a call or elsewhere, has answered. The tool
   `waiting`, the view `waits`, and a line where a company is opened. No model is asked. `channels`, `most_days` and `closing` (words that end a
