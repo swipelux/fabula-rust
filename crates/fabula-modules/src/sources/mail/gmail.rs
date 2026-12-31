@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
-    ReadBy, files_schema, first_day, id_from_headers, item, normalize, read_by_schema, sent_with, yes,
+    Automatic, ReadBy, automatic_schema, files_schema, first_day, id_from_headers, item, normalize,
+    read_by_schema, sent_with, yes,
 };
 use crate::sources::google::{self, Google, Users};
 use crate::sources::shape::text_at;
@@ -42,6 +43,8 @@ struct Config {
     read_by: ReadBy,
     #[serde(default = "yes")]
     files: bool,
+    #[serde(default)]
+    automatic: Automatic,
     #[serde(default = "address")]
     url: String,
     token_url: Option<String>,
@@ -62,7 +65,7 @@ impl AdapterKind for Gmail {
             summary: "Mails of one person or of a whole company on Google Workspace. Each shows only to those who sent or got it, \
                       unless you say otherwise. A mail that several people have is one item."
                 .into(),
-            document_version: 2,
+            document_version: 3,
             config_schema: json!({
                 "type": "object", "required": ["users"], "additionalProperties": false,
                 "properties": {
@@ -71,6 +74,7 @@ impl AdapterKind for Gmail {
                     "query": { "type": "string", "description": "More words for Gmail's search: -category:promotions" },
                     "read_by": read_by_schema(),
                     "files": files_schema(),
+                    "automatic": automatic_schema(),
                     "url": { "type": "string", "default": address() },
                     "token_url": { "type": "string" }, "directory_url": { "type": "string" }
                 }
@@ -83,6 +87,10 @@ impl AdapterKind for Gmail {
         let config: Config = source.config()?;
         let google = Google::new(&source, SCOPE, config.token_url.clone(), config.directory_url.clone());
         Ok(Box::new(Reader { since: first_day(config.since.as_deref())?, config, google }))
+    }
+
+    fn shapes(&self, source: &SourceSetup) -> Result<String, AdapterError> {
+        source.config::<Config>().map(|config| config.automatic.shapes())
     }
 }
 
@@ -285,7 +293,13 @@ impl Round<'_> {
                     }
                     Err(error) => return Err(error),
                 };
-                match item(&bytes, user, self.this.config.read_by, self.this.config.files) {
+                match item(
+                    &bytes,
+                    user,
+                    self.this.config.read_by,
+                    self.this.config.files,
+                    &self.this.config.automatic,
+                ) {
                     // Each copy is given: it may be read by the one in whose mailbox it lies.
                     Ok(item) => self.out.item(item)?,
                     Err(error) => self.out.failed(ItemFailure { id: Some(id.clone()), error })?,
@@ -358,7 +372,7 @@ impl Adapter for Reader {
     }
 
     fn normalize(&mut self, _: &str, id: &str, raw: &[u8]) -> Result<Document, AdapterError> {
-        let mut document = normalize(raw)?;
+        let mut document = normalize(raw, &self.config.automatic)?;
         if !id.starts_with("without-id-") {
             document.url = Some(format!(
                 "https://mail.google.com/mail/#search/rfc822msgid%3A{}",

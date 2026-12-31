@@ -15,7 +15,10 @@ use imap_proto::NameAttribute;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{ReadBy, files_schema, first_day, id_from_headers, item, normalize, read_by_schema, yes};
+use super::{
+    Automatic, ReadBy, automatic_schema, files_schema, first_day, id_from_headers, item, normalize,
+    read_by_schema, yes,
+};
 use crate::net;
 use crate::sources::google::token_by_refresh;
 
@@ -43,6 +46,8 @@ struct Config {
     read_by: ReadBy,
     #[serde(default = "yes")]
     files: bool,
+    #[serde(default)]
+    automatic: Automatic,
     /// Sign in with a refresh token at this address instead of a password. Microsoft and Google have no other way for most.
     oauth_url: Option<String>,
     /// No encryption. Only for a server on this machine.
@@ -64,7 +69,7 @@ impl AdapterKind for Imap {
             summary: "Mails of one mailbox on any mail server. Each shows only to those who sent or got it, unless you say \
                       otherwise. Nothing is marked as read."
                 .into(),
-            document_version: 2,
+            document_version: 3,
             config_schema: json!({
                 "type": "object", "required": ["host", "user"], "additionalProperties": false,
                 "properties": {
@@ -75,6 +80,7 @@ impl AdapterKind for Imap {
                     "since": { "type": "string", "description": "The first day wanted: 2025-01-31. Without it, everything" },
                     "read_by": read_by_schema(),
                     "files": files_schema(),
+                    "automatic": automatic_schema(),
                     "oauth_url": { "type": "string", "description": "Sign in with a refresh token at this address: \
                                    https://oauth2.googleapis.com/token, or \
                                    https://login.microsoftonline.com/common/oauth2/v2.0/token" },
@@ -104,6 +110,10 @@ impl AdapterKind for Imap {
             return Err(AdapterError::config("`plain` is only for a server on this machine"));
         }
         Ok(Box::new(Reader { since: first_day(config.since.as_deref())?, config, source }))
+    }
+
+    fn shapes(&self, source: &SourceSetup) -> Result<String, AdapterError> {
+        source.config::<Config>().map(|config| config.automatic.shapes())
     }
 }
 
@@ -362,6 +372,7 @@ struct Round<'a> {
     user: String,
     read_by: ReadBy,
     files: bool,
+    automatic: Automatic,
     /// `SINCE 31-Jan-2025`, or `ALL`.
     wanted: String,
 }
@@ -419,7 +430,7 @@ impl Round<'_> {
         let found = self.mailbox.uid_fetch(set(uids), what).map_err(|error| failed(folder, &error))?;
         for one in found.iter().filter(|one| !thrown_away(one)) {
             let Some(bytes) = one.body() else { continue };
-            match item(bytes, &self.user, self.read_by, self.files) {
+            match item(bytes, &self.user, self.read_by, self.files, &self.automatic) {
                 Ok(item) if self.given.insert(item.id.clone()) => self.out.item(item)?,
                 Ok(_) => {}
                 Err(error) => {
@@ -479,6 +490,7 @@ impl Adapter for Reader {
             user: self.config.user.clone(),
             read_by: self.config.read_by,
             files: self.config.files,
+            automatic: self.config.automatic.clone(),
             wanted: wanted.unwrap_or_else(|| "ALL".into()),
         };
         for folder in &folders {
@@ -489,7 +501,7 @@ impl Adapter for Reader {
     }
 
     fn normalize(&mut self, _: &str, _: &str, raw: &[u8]) -> Result<Document, AdapterError> {
-        normalize(raw)
+        normalize(raw, &self.config.automatic)
     }
 }
 

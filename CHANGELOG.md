@@ -5,6 +5,8 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **More automatic mail is told from what people write:** by more names of senders, and by the services that send for programs. `automatic` on a mail
+  source names senders of your own. What is held is told anew at the first start, so such mails leave the search.
 - **An answer can have parts** (`[questions.parts]` in a pack): what, who, by when; an amount, and per what. Each is checked by itself, and one
   that is `quoted` must stand in the quote just so. Packs without them are asked as before, and nothing is read again.
 - **DocuSign** can be read: each envelope with who signs, how far it is, and the text of its papers.

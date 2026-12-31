@@ -45,6 +45,8 @@ passed over; one that you list yourself and that has none is a trouble in `fabul
 - **Kept and not shown:** newsletters, what no person wrote, and the notices a calendar sends of its meetings. **Not kept:** junk, the bin,
   drafts and mails that wait to be sent. On a mail server that does not say what its folders are for, they are known by their names;
   if yours are called otherwise, name in `folders` those to read.
+- **What no person wrote** is told by its sender (`noreply@`, `alerts@`), by its marks as an automatic answer or a mailing list, and by the
+  service that sends for programs. Name what else you know: `automatic = ["@bank.example", "billing@", "bot@shop.example"]`.
 - **A mail that is deleted** goes at the next full listing, once a week: `full_every = "1d"` makes it a day.
 - **What a mail copies** from the one before is marked as copied. It is searched, and never counts as said by the one who sent it.
 

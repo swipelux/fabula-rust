@@ -42,7 +42,7 @@ const TRAVEL: &[&str] = &[
     "content-",
 ];
 
-/// Who writes with no person behind it.
+/// Who writes with no person behind it, wherever it stands before the @: `cloud-noreply@`.
 const NOBODY: &[&str] = &[
     "noreply",
     "no-reply",
@@ -54,6 +54,55 @@ const NOBODY: &[&str] = &[
     "notifications",
     "notification",
 ];
+
+/// Words that no person has before the @: alone, or as the last part of it, as in `team.news`.
+const PROGRAMS: &[&str] = &[
+    "notify",
+    "notifier",
+    "alert",
+    "alerts",
+    "bounce",
+    "bounces",
+    "news",
+    "newsletter",
+    "newsletters",
+    "digest",
+    "mailer",
+    "robot",
+    "automated",
+    "updates",
+];
+
+/// What the services write into a mail that send for programs, thousands at a time.
+const SENT_FOR_PROGRAMS: &[&str] =
+    &["feedback-id", "x-ses-outgoing", "x-mailgun-sid", "x-sg-eid", "x-mc-user", "x-campaign-id"];
+
+/// Senders that the company knows no person writes as: an address, `@shop.example` with all under it, or `billing@` at any place.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(transparent)]
+struct Automatic(Vec<String>);
+
+impl Automatic {
+    fn names(&self, email: &str) -> bool {
+        let (name, domain) = email.split_once('@').unwrap_or((email, ""));
+        self.0.iter().map(|one| one.trim().to_lowercase()).any(|one| match one.split_once('@') {
+            Some(("", at)) => domain == at || domain.strip_suffix(at).is_some_and(|sub| sub.ends_with('.')),
+            Some((who, "")) => who == name,
+            _ => one == email,
+        })
+    }
+
+    /// What these say of a source's documents: another list tells what is stored anew.
+    fn shapes(&self) -> String {
+        json!(self).to_string()
+    }
+}
+
+fn automatic_schema() -> serde_json::Value {
+    json!({ "type": "array", "items": { "type": "string" },
+            "description": "Senders no person writes as, beside those that can be told by themselves: \"bot@shop.example\", \
+                            \"@shop.example\" or \"billing@\". Their mails are kept and not shown" })
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Address {
@@ -138,7 +187,7 @@ fn id_from_headers(headers: &[u8]) -> Option<String> {
 }
 
 impl Letter {
-    fn read(bytes: &[u8], with_files: bool) -> Result<Self, AdapterError> {
+    fn read(bytes: &[u8], with_files: bool, known: &Automatic) -> Result<Self, AdapterError> {
         let message = MessageParser::default()
             .parse(bytes)
             .ok_or_else(|| AdapterError::permanent("not a mail message"))?;
@@ -178,7 +227,7 @@ impl Letter {
             files: Vec::new(),
         };
         // What no person wrote is shown to nobody, and neither is what came with it.
-        if with_files && letter.automatic().is_none() {
+        if with_files && letter.automatic(known).is_none() {
             letter.files = message.attachments().filter_map(|part| file(&part)).collect();
         }
         Ok(letter)
@@ -189,8 +238,14 @@ impl Letter {
     }
 
     /// Why no person wrote it, if none did.
-    fn automatic(&self) -> Option<&'static str> {
-        let sender = self.from.first().map(|one| one.email.split('@').next().unwrap_or_default());
+    fn automatic(&self, known: &Automatic) -> Option<&'static str> {
+        let email = self.from.first().map(|one| one.email.as_str());
+        let sender = email.map(|email| email.split('@').next().unwrap_or_default());
+        let program =
+            |name: &str| PROGRAMS.contains(&name.rsplit(['.', '_', '+', '-']).next().unwrap_or(name));
+        // A help desk sends through the same services, and there a person answers.
+        let sent_for = SENT_FOR_PROGRAMS.iter().any(|name| self.header(name).is_some())
+            && self.header("in-reply-to").is_none();
         let answered = self.header("auto-submitted").is_some_and(|value| !value.starts_with("no"));
         let precedence = self.header("precedence").map(str::to_lowercase).unwrap_or_default();
         // A group of colleagues sends as a list, and people write in it.
@@ -202,8 +257,13 @@ impl Letter {
         match sender {
             None => Some("no sender"),
             _ if calendar => Some("a notice of a calendar"),
-            Some(name) if NOBODY.iter().any(|nobody| name.starts_with(nobody)) => Some("automatic mail"),
+            Some(name) if NOBODY.iter().any(|nobody| name.contains(nobody)) || program(name) => {
+                Some("automatic mail")
+            }
             _ if answered || self.header("x-autoreply").is_some() => Some("automatic mail"),
+            _ if email.is_some_and(|email| known.names(email)) || (sent_for && !group) => {
+                Some("automatic mail")
+            }
             _ if ["bulk", "junk"].contains(&&*precedence) || (list && !group) => {
                 Some("a newsletter or a mailing list")
             }
@@ -232,9 +292,9 @@ impl Letter {
         }
     }
 
-    fn document(&self) -> Document {
+    fn document(&self, known: &Automatic) -> Document {
         let mut parties: Vec<Party> = Vec::new();
-        let bot = self.automatic().is_some();
+        let bot = self.automatic(known).is_some();
         for (role, list) in [("author", &self.from), ("to", &self.to), ("cc", &self.cc)] {
             for one in list {
                 let key = Key::email(&one.email);
@@ -261,8 +321,9 @@ impl Letter {
             fields.insert("attachments".into(), json!(self.attachments));
         }
         let empty = !segments.iter().any(|segment| segment.role == SegmentRole::Body);
-        let noise =
-            self.automatic().or_else(|| (empty && self.attachments.is_empty()).then_some("an empty mail"));
+        let noise = self
+            .automatic(known)
+            .or_else(|| (empty && self.attachments.is_empty()).then_some("an empty mail"));
         Document {
             kind: DocumentKind::Conversation,
             channel: "mail".into(),
@@ -313,8 +374,14 @@ fn read_by_schema() -> serde_json::Value {
 }
 
 /// A message as an item, from the mailbox of `owner`.
-fn item(bytes: &[u8], owner: &str, read_by: ReadBy, with_files: bool) -> Result<RawItem, AdapterError> {
-    let letter = Letter::read(bytes, with_files)?;
+fn item(
+    bytes: &[u8],
+    owner: &str,
+    read_by: ReadBy,
+    with_files: bool,
+    known: &Automatic,
+) -> Result<RawItem, AdapterError> {
+    let letter = Letter::read(bytes, with_files, known)?;
     let readers = match read_by {
         ReadBy::Audience => Readers::AsConfigured,
         ReadBy::Participants => {
@@ -328,10 +395,10 @@ fn item(bytes: &[u8], owner: &str, read_by: ReadBy, with_files: bool) -> Result<
     Ok(RawItem { id: letter.item, body: Body::Json(body), changed_at: letter.date, readers })
 }
 
-fn normalize(raw: &[u8]) -> Result<Document, AdapterError> {
+fn normalize(raw: &[u8], known: &Automatic) -> Result<Document, AdapterError> {
     let letter: Letter =
         serde_json::from_slice(raw).map_err(|error| AdapterError::permanent(error.to_string()))?;
-    Ok(letter.document())
+    Ok(letter.document(known))
 }
 
 /// The first day mails are wanted from, as `2025-01-31`.
@@ -347,6 +414,8 @@ fn first_day(since: Option<&str>) -> Result<Option<Timestamp>, AdapterError> {
 mod tests {
     use super::*;
 
+    const NONE: Automatic = Automatic(Vec::new());
+
     const MAIL: &str = "Message-ID: <a1@fund.test>\r\nDate: Mon, 5 Jan 2026 10:00:00 +0100\r\n\
         From: \"Reed, Vic\" <Vic@Fund.test>\r\nTo: Ann Lee <ann@acme.test>\r\nCc: ann@acme.test, ben@acme.test\r\n\
         Subject: =?utf-8?q?Invoices_in_=E2=82=AC?=\r\nReceived: from x by y\r\nReferences: <a0@acme.test> <a00@acme.test>\r\n\
@@ -358,12 +427,12 @@ mod tests {
             assert!(text.contains(old), "{old}");
             text.replace(old, new)
         });
-        Letter::read(text.as_bytes(), true).unwrap()
+        Letter::read(text.as_bytes(), true, &NONE).unwrap()
     }
 
     #[test]
     fn a_mail_has_its_people_its_words_and_its_thread() {
-        let document = letter(&[]).document();
+        let document = letter(&[]).document(&NONE);
         assert_eq!(document.title.as_deref(), Some("Invoices in €"));
         assert_eq!(document.at.unwrap().to_string(), "2026-01-05T09:00:00Z");
         let people: Vec<_> =
@@ -383,7 +452,7 @@ mod tests {
 
     #[test]
     fn what_no_person_wrote_is_noise() {
-        let noise = |old: &str, new: &str| letter(&[(old, new)]).document().noise;
+        let noise = |old: &str, new: &str| letter(&[(old, new)]).document(&NONE).noise;
         assert!(noise("Vic@Fund.test", "no-reply@fund.test").is_some());
         assert!(noise("Subject:", "List-Unsubscribe: <https://x>\r\nSubject:").is_some());
         assert!(noise("Subject:", "Auto-Submitted: auto-replied\r\nSubject:").is_some());
@@ -396,7 +465,7 @@ mod tests {
     #[test]
     fn a_mail_without_an_id_has_the_same_one_everywhere() {
         let bare = MAIL.replace("Message-ID: <a1@fund.test>\r\n", "");
-        let whole = Letter::read(bare.as_bytes(), true).unwrap().item;
+        let whole = Letter::read(bare.as_bytes(), true, &NONE).unwrap().item;
         let headers = bare.split("\r\n\r\n").next().unwrap();
         assert_eq!(id_from_headers(format!("{headers}\r\n\r\n").as_bytes()), Some(whole.clone()));
         assert!(whole.starts_with("without-id-"));
@@ -404,7 +473,7 @@ mod tests {
 
     #[test]
     fn its_readers_are_those_who_had_it() {
-        let readers = |read_by| item(MAIL.as_bytes(), "Eve@acme.test", read_by, true).unwrap().readers;
+        let readers = |read_by| item(MAIL.as_bytes(), "Eve@acme.test", read_by, true, &NONE).unwrap().readers;
         let all = ["ann@acme.test", "ben@acme.test", "eve@acme.test", "vic@fund.test"];
         assert_eq!(readers(ReadBy::Participants), Readers::Also(all.map(String::from).to_vec()));
         assert_eq!(readers(ReadBy::Audience), Readers::AsConfigured);
@@ -418,8 +487,46 @@ mod tests {
             ("> In dollars?", "<blockquote>In dollars?</blockquote>"),
         ]);
         assert_eq!(html.text, None);
-        let document = html.document();
+        let document = html.document(&NONE);
         assert!(document.segments[0].text.contains("euros"), "{document:?}");
         assert!(document.segments.iter().any(|one| one.role == SegmentRole::Quoted), "{document:?}");
+    }
+
+    #[test]
+    fn what_a_program_sends_is_told_by_its_sender_or_by_who_sent_it_for_it() {
+        let from = |email: &str, more: &str, known: &Automatic| {
+            let changed = [
+                ("Vic@Fund.test", email),
+                ("Received: from x by y", more),
+                ("\r\nReferences: <a0@acme.test> <a00@acme.test>", ""),
+            ];
+            letter(&changed).document(known).noise
+        };
+        let plain = |email: &str| from(email, "X-Mailer: y", &NONE).is_some();
+        for program in [
+            "alerts@bank.test",
+            "cloud-noreply@code.test",
+            "team.news@shop.test",
+            "x-bounces@shop.test",
+            "notifications@code.test",
+        ] {
+            assert!(plain(program), "{program}");
+        }
+        for person in
+            ["vic@fund.test", "jnews@fund.test", "hello@fund.test", "billing@fund.test", "news.vic@fund.test"]
+        {
+            assert!(!plain(person), "{person}");
+        }
+        assert!(from("vic@fund.test", "Feedback-ID: 1:2:3", &NONE).is_some());
+        // A person at a help desk answers through the same service, and a group passes on what a person wrote.
+        assert_eq!(from("vic@fund.test", "Feedback-ID: 1:2:3\r\nIn-Reply-To: <q@acme.test>", &NONE), None);
+        assert_eq!(from("vic@fund.test", "Feedback-ID: 1:2:3\r\nX-Google-Group-Id: 7", &NONE), None);
+
+        let known = Automatic(vec!["billing@".into(), "@Shop.test".into(), "bot@fund.test".into()]);
+        let told = |email: &str| from(email, "X-Mailer: y", &known).is_some();
+        for program in ["billing@fund.test", "ann@shop.test", "ann@mail.shop.test", "bot@fund.test"] {
+            assert!(told(program), "{program}");
+        }
+        assert!(!told("ann@workshop.test") && !told("vic@fund.test"));
     }
 }
