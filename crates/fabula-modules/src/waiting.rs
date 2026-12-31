@@ -6,12 +6,13 @@
 
 use std::sync::Arc;
 
-use fabula_core::registry::{Answer, Asking, Tool};
+use fabula_core::registry::{Answer, Asking, Span, Tool};
 use fabula_core::rusqlite::{Connection, params};
 use fabula_core::{Done, ItemRef, Manifest, Module, Registry, Result, Setup, Step, Store, View, id};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::brief::rows;
 use crate::stages::text;
 
 /// Raise it when a talk is judged in another way.
@@ -182,6 +183,7 @@ impl Module for Waiting {
             let found = asking.reader.query(sql, &[&entity], 10)?.rows;
             Ok((!found.is_empty()).then(|| found.into_iter().map(Value::Object).collect()))
         });
+        registry.section("waiting", section);
         registry.tool(Tool::new(
             "waiting",
             "Who waits for an answer: they for ours, or we for theirs, the longest wait first, with the last words. Thanks, a no and talks \
@@ -333,6 +335,26 @@ fn said(db: &Connection, item: &str) -> Result<Vec<Said>> {
     let rows = statement
         .query_map([item], |row| Ok(Said { side: row.get(0)?, at: row.get(1)?, words: row.get(2)? }))?;
     Ok(rows.collect::<fabula_core::rusqlite::Result<_>>()?)
+}
+
+/// Who waits, in a brief: the longest first, and how many. The days asked for do not matter, as a wait is of now.
+fn section(asking: &Asking<'_>, span: &Span) -> Result<Option<Value>> {
+    let entity = span.of.as_ref().map(|of| of.entity.clone().unwrap_or_default());
+    let of = "(?1 is null or exists (select 1 from parties p where p.item_id = w.id and p.person_id = ?1 and coalesce(p.role, '') not in ('cc', 'bcc')))";
+    let count = format!(
+        "select count(*) filter (where waits_for = 'us' and first = 0) as for_us, count(*) filter (where waits_for = 'us' and first = 1) as first_letters,
+                count(*) filter (where waits_for = 'them') as for_them from waits w where {of}"
+    );
+    let Some(mut told) = asking.reader.query(&count, &[&entity], 1)?.rows.pop() else { return Ok(None) };
+    if told.values().all(|count| count.as_i64() == Some(0)) {
+        return Ok(None);
+    }
+    let longest = format!(
+        "select w.id, w.channel, (select e.name from entities e where e.id = w.entity_id) as name, w.title, substr(w.since, 1, 10) as since
+         from waits w where w.waits_for = 'us' and w.first = 0 and {of} order by w.since, w.id"
+    );
+    told.insert("longest".into(), rows(asking, &longest, &[&entity], span.most)?.into());
+    Ok(Some(told.into()))
 }
 
 #[derive(Deserialize)]

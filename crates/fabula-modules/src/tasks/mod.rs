@@ -8,12 +8,13 @@ mod settle;
 use fabula_core::audience;
 use fabula_core::evidence::{self, Evidence};
 use fabula_core::mask::mask;
-use fabula_core::registry::{Answer, Asking, Tool};
+use fabula_core::registry::{Answer, Asking, Span, Tool};
 use fabula_core::rusqlite::{Connection, OptionalExtension, Transaction, params};
 use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, View, Who, id};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::brief::rows;
 use crate::pack::Pack;
 use crate::stages::SIGNS;
 use crate::statements::may_take_back;
@@ -140,9 +141,32 @@ impl Module for Tasks {
             let found = asking.reader.query(sql, &[&entity], 10)?.rows;
             Ok((!found.is_empty()).then(|| found.into_iter().map(Value::Object).collect()))
         });
+        registry.section("tasks", section);
         registry.tool(tool(settings, ladder));
         Ok(())
     }
+}
+
+/// What is to be done, the late first, and what was finished in these days.
+fn section(asking: &Asking<'_>, span: &Span) -> Result<Option<Value>> {
+    let name = span.of.as_ref().map(|of| of.name.as_str());
+    let of = "(?1 is null or t.owner = ?1 or t.claimed_by = ?1)";
+    let count = format!(
+        "select count(*) filter (where state in ('open', 'claimed')) as open, count(*) filter (where state in ('open', 'claimed') and due < substr(?2, 1, 10)) as late,
+                count(*) filter (where state = 'done' and changed_at >= ?3) as done from tasks t where {of}"
+    );
+    let Some(mut told) = asking.reader.query(&count, &[&name, &span.now, &span.since], 1)?.rows.pop() else {
+        return Ok(None);
+    };
+    if told.values().all(|count| count.as_i64() == Some(0)) {
+        return Ok(None);
+    }
+    let next = format!(
+        "select t.id, t.title, t.owner, t.due, t.state from tasks t where t.state in ('open', 'claimed') and t.ready = 1 and {of}
+         order by t.due is null, t.due, t.made_at"
+    );
+    told.insert("next".into(), rows(asking, &next, &[&name], span.most)?.into());
+    Ok(Some(told.into()))
 }
 
 fn tool(settings: Settings, ladder: Vec<String>) -> Tool {

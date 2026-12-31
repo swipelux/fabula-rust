@@ -366,17 +366,24 @@ fn open_entity(asking: &Asking<'_>, id: &str) -> Result<Option<Value>> {
     for (name, which) in [("coming_up", ITEMS_AHEAD), ("records", ITEMS_RECORDS)] {
         entity.insert(name.into(), listed(asking, id, which, LATEST, 0)?.into());
     }
-    for (name, say) in &asking.brain.registry.facets {
-        if let Some(said) = say(asking, id)? {
-            entity.insert((*name).to_owned(), said);
-        }
-    }
+    entity.extend(facets(asking, id)?);
     let mut lists = Lists::default();
     lists.add(asking, "names", names, id)?;
     lists.add(asking, "people", &others("organisation_id", "person_id"), id)?;
     lists.add(asking, "organisations", &others("person_id", "organisation_id"), id)?;
     lists.add(asking, "claims", claims, id)?;
     Ok(Some(lists.into(entity)))
+}
+
+/// What each module says of a company or a person.
+pub fn facets(asking: &Asking<'_>, id: &str) -> Result<Map<String, Value>> {
+    let mut told = Map::new();
+    for (name, say) in &asking.brain.registry.facets {
+        if let Some(said) = say(asking, id)? {
+            told.insert((*name).to_owned(), said);
+        }
+    }
+    Ok(told)
 }
 
 /// The people of a company, or the companies of a person: those who were last heard of first, the nameless at the end.

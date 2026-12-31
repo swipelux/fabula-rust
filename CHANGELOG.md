@@ -5,6 +5,9 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **What to know now** (`brief`, on by default): the tool `brief` puts together who waits, what is due, which calls come, what moved, what became of
+  promises and what was decided in these days, for all of us, for one of ours (`who`), or shortly for `each`. For one it begins with their next
+  call within a day and what to know of that company before it. Each module says its part, and one of your own can too (`registry.section`).
 - **Next steps** (module `tasks`): a task has an `owner`, and one `about` a company shows where that company is opened. With `until`, a stage of your
   ladder, it is done by itself when the company comes to that stage after the task was made, such as when the contract is signed, and names what
   shows it. It is done only by what everybody who sees the task may read. New: `change`, `reopen`, `list` for one owner or one company, and the view
