@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::collect::{LEFT_OUT, OWN};
 use crate::config::{Gone, When};
+use crate::sorted::{self, Sorted};
 use crate::{Clock, Config, Error, Result, Who, id, names, steps, store};
 
 /// Writes the config's audiences, and decides again for every item when the config decides otherwise than before.
@@ -127,6 +128,8 @@ struct Facts {
     /// Those of records that may be the same, which nobody knows.
     others: BTreeSet<String>,
     labelled: Labelled,
+    /// Which private matters it holds. Looked up only when a rule asks for one.
+    sorted: Sorted,
     /// Who of ours took part, by how they are listed. Looked up only when a rule asks for a person.
     ours: BTreeSet<String>,
     /// The audience it showed to before its text changed, when it names no company that it did not name then.
@@ -414,6 +417,7 @@ fn facts(connection: &Connection, config: &Config, item: &str) -> Result<Facts> 
                     doubted,
                     others,
                     labelled,
+                    sorted: Sorted::default(),
                     ours: BTreeSet::new(),
                     stays_for: row.get(10)?,
                 },
@@ -429,7 +433,8 @@ fn facts(connection: &Connection, config: &Config, item: &str) -> Result<Facts> 
         other => other,
     };
     let ours = if config.has_person_rules() { ours_in(connection, config, item)? } else { BTreeSet::new() };
-    Ok(Facts { readers, ours, ..facts })
+    let sorted = if config.has_sorting_rules() { sorted::of(connection, item)? } else { Sorted::default() };
+    Ok(Facts { readers, ours, sorted, ..facts })
 }
 
 /// Who of ours took part in an item, each known by an address or another key of theirs.
@@ -581,6 +586,14 @@ fn fits(config: &Config, when: &When, facts: &Facts, labels: &BTreeSet<String>) 
             config.people.get(name).is_some_and(|person| facts.ours.contains(&person.listed_as(name)))
         })
         && (when.title_words.is_empty() || when.title_words.iter().any(stands))
+        && when.matter.as_ref().is_none_or(|matter| {
+            if matter == sorted::ANY {
+                !facts.sorted.holds.is_empty()
+            } else {
+                facts.sorted.holds.contains(matter)
+            }
+        })
+        && (!when.unsorted || !facts.sorted.done)
 }
 
 fn resolve(tx: &Transaction<'_>, config: &Config, members: &Members) -> Result<i64> {

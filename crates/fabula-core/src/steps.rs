@@ -123,6 +123,13 @@ pub trait Step: Send + Sync {
         Vec::new()
     }
 
+    /// Whether it has anything to do with items of this source, kind (`conversation`, `record`, …) and channel. Those it has nothing to do with are
+    /// passed over all at once at the start, and not one by one: there may be a hundred thousand records beside a few hundred talks. What it goes by
+    /// belongs into `passes_over`, so that they are looked at again when it changes.
+    fn concerns(&self, _source: &str, _kind: &str, _channel: &str) -> bool {
+        true
+    }
+
     /// Works out the result. Holds no transaction, so it may take its time.
     fn run(&self, store: &Store, item: &ItemRef) -> Result<Done>;
 }
@@ -183,6 +190,11 @@ impl Engine<'_> {
         }
         self.store.write(|tx| {
             let passed = passed_over(tx)?;
+            let there: Vec<(String, String, String)> = {
+                let mut statement = tx.prepare("select distinct i.source, d.kind, d.channel from item i join document d on d.item_id = i.id")?;
+                let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
             tx.execute("delete from step", [])?;
             for step in self.steps {
                 tx.execute(
@@ -221,6 +233,16 @@ impl Engine<'_> {
                          on conflict (step, item_id) do nothing",
                         params![step.name(), step.after(), now],
                     )?;
+                }
+                for (source, kind, channel) in &there {
+                    if !step.concerns(source, kind, channel) {
+                        tx.execute(
+                            "update step_state set state = 'skipped', why = 'it has nothing to do with these', at = ?5
+                             where step = ?1 and state = 'waiting' and item_id in (
+                                 select i.id from item i join document d on d.item_id = i.id where i.source = ?2 and d.kind = ?3 and d.channel = ?4)",
+                            params![step.name(), source, kind, channel, now],
+                        )?;
+                    }
                 }
             }
             // Looked at again when the queue is empty.

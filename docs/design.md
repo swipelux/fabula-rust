@@ -143,6 +143,11 @@ that can lag.
 - **What a person of yours took part in** can go by a rule of its own: `when = { source = "mail", person = "ann" }`, by the name under
   `[people]`. They wrote it, got it or were asked to it, by an address or a key of theirs; an address counts for whoever had it at the time.
   Rules above it make the exceptions: `when = { source = "mail", label = "customer" }` with `audience = "everyone"`.
+- **What a talk holds can decide too.** A standup in which ten minutes go to somebody's pay looks like any other by who was in it. With the module
+  `sorting` a model reads each conversation before anyone else may and says which of the matters you name it holds (`hiring`, `pay`, `family`). A rule
+  then asks for one, `when = { matter = "pay" }`, or for any, `matter = "*"`; and `when = { unsorted = true }` says who may read it until it is
+  sorted. When its text changes it is unsorted again. A person's word stands against the model's, and that something holds nothing private
+  only a person can say.
 - **A stream its source no longer names is held,** and so is a source that is no longer in the config: nobody keeps true any more what it
   said of its readers. To stop reading a source and go on showing it, set `enabled = false`; it then stays as it was last.
 - **A source's own list names addresses, and an address can go to another person.** When the config gives one to another name, what was
@@ -244,6 +249,7 @@ reading = { packs = ["sales"], model = "reader" }
 | `brief` | What to know now, for all of us or for one: who waits, what is due, what moved, and the next call with what to know before it | on |
 | `waiting` | Who waits for an answer, they for ours or we for theirs, by mail and in messages | on |
 | `labels` | Labels on people and companies, from a list or a record's field | on |
+| `sorting` | Which private matters a conversation holds, told by a model before anyone else may read it, for the rules of who may | off, needs a model |
 | `statements` | `tell`, `add`, `correct`, `belongs` and `retract`: decisions, lessons and corrections with their author, and whose a talk is | on |
 | `tasks` | Tasks that people and agents claim, hand over and finish, and next steps with a company: with an owner, a day and what makes them done; in step with GitHub issues if you like | off |
 | `reading` | Claims a model reads by your packs' questions, each with a quote that code found | off, needs a model |

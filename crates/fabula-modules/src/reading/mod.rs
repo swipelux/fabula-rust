@@ -20,6 +20,7 @@ use serde_json::Value;
 
 use crate::pack::{Pack, Question};
 use prompt::{About, Answers, OneAnswer, OnePart};
+pub use prompt::{form, parts};
 
 const BY: &str = "reading";
 /// Raise it when code reads an answer in another way.
@@ -125,30 +126,12 @@ struct Outcome {
 }
 
 impl Read {
-    fn asked(&self, item: &Item) -> Vec<&Question> {
+    fn asked(&self, kind: &str, channel: &str) -> Vec<&Question> {
         let fits = |question: &&Question| match question.channels.as_slice() {
-            [] => item.kind == "conversation",
-            channels => channels.contains(&item.channel),
+            [] => kind == "conversation",
+            channels => channels.iter().any(|one| one == channel),
         };
         self.questions.iter().filter(fits).collect()
-    }
-
-    /// Whether this text may be sent to the model now. Asked first, and again as the last thing before each request.
-    fn may_send(&self, store: &Store, item: &ItemRef) -> Result<Option<String>> {
-        let found: Option<(i64, bool, Option<i64>)> = store.read(|db| {
-            let sql = "select rev, shown, audience_id from item where id = ?1";
-            Ok(db.query_row(sql, [&item.id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).optional()?)
-        })?;
-        let Some((rev, true, Some(id))) = found else { return Ok(Some("it is not shown to anyone".into())) };
-        if rev != item.rev {
-            return Ok(Some("it changed meanwhile".into()));
-        }
-        let name = store.read(|db| audience::name_of(db, id))?;
-        if self.model.may_read_audience(&name) {
-            return Ok(None);
-        }
-        let what = if audience::is_list(&name) { "what a source has a list of readers for" } else { &name };
-        Ok(Some(format!("the model {} may not read {what}: see models.{0}.audiences", self.model.name)))
     }
 
     fn claims(
@@ -188,6 +171,24 @@ impl Read {
         }
         kept
     }
+}
+
+/// Why the text of an item may not go to a model, if it may not. Asked first, and again as the last thing before each request.
+pub fn may_send(model: &Model, store: &Store, item: &ItemRef) -> Result<Option<String>> {
+    let found: Option<(i64, bool, Option<i64>)> = store.read(|db| {
+        let sql = "select rev, shown, audience_id from item where id = ?1";
+        Ok(db.query_row(sql, [&item.id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).optional()?)
+    })?;
+    let Some((rev, true, Some(id))) = found else { return Ok(Some("it is not shown to anyone".into())) };
+    if rev != item.rev {
+        return Ok(Some("it changed meanwhile".into()));
+    }
+    let name = store.read(|db| audience::name_of(db, id))?;
+    if model.may_read_audience(&name) {
+        return Ok(None);
+    }
+    let what = if audience::is_list(&name) { "what a source has a list of readers for" } else { &name };
+    Ok(Some(format!("the model {} may not read {what}: see models.{0}.audiences", model.name)))
 }
 
 #[derive(Default)]
@@ -312,15 +313,26 @@ impl Step for Read {
     }
 
     fn passes_over(&self) -> String {
-        format!("{} {}", self.model.may_read().join(" "), self.settings.answered_only.join(" "))
+        let channels: Vec<String> =
+            self.questions.iter().map(|question| question.channels.join(",")).collect();
+        format!(
+            "{} {} {}",
+            self.model.may_read().join(" "),
+            self.settings.answered_only.join(" "),
+            channels.join(" ")
+        )
     }
 
     fn on_change(&self) -> OnChange {
         self.settings.on_change
     }
 
+    fn concerns(&self, _: &str, kind: &str, channel: &str) -> bool {
+        !self.asked(kind, channel).is_empty()
+    }
+
     fn run(&self, store: &Store, item: &ItemRef) -> Result<Done> {
-        if let Some(why) = self.may_send(store, item)? {
+        if let Some(why) = may_send(&self.model, store, item)? {
             return Ok(Done::Skip(why));
         }
         let (about, text, subject) = store.read(|db| {
@@ -330,7 +342,7 @@ impl Step for Read {
                 subject(db, &item.id)?,
             ))
         })?;
-        let asked = self.asked(&about);
+        let asked = self.asked(&about.kind, &about.channel);
         if asked.is_empty() {
             return Ok(Done::Skip("no question is for this kind of text".into()));
         }
@@ -355,7 +367,7 @@ impl Step for Read {
                 &part,
             );
             // The last thing before the request: what was read above may have been hidden since.
-            let still = || matches!(self.may_send(store, item), Ok(None));
+            let still = || matches!(may_send(&self.model, store, item), Ok(None));
             let reply = match self.model.ask_if(&ask, BY, Some(&item.id), still) {
                 Ok(reply) => reply,
                 Err(error @ ModelError::NoLonger) => return Ok(Done::Skip(error.to_string())),

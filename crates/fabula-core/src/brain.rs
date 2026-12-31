@@ -20,7 +20,7 @@ use crate::steps::{Engine, Lane};
 use crate::workshop::Workshop;
 use crate::{
     Clock, Config, Error, Reader, Result, Stop, Store, Who, audience, clock, collect, config, id, names,
-    store,
+    sorted, store,
 };
 
 /// How long to wait before a service that ended is started again: at first, and at most.
@@ -86,6 +86,12 @@ impl Brain {
         {
             let what =
                 "a rule asks for a label, and nothing puts labels on; add `labels = true` under [modules]";
+            return Err(Error::config("visibility.rules", what));
+        }
+        if brain.config.has_sorting_rules()
+            && !brain.registry.steps.iter().any(|step| step.name() == sorted::STEP)
+        {
+            let what = "a rule asks what a conversation holds, and nothing sorts them; turn on `sorting` under [modules]";
             return Err(Error::config("visibility.rules", what));
         }
         // The steps first: who may read rests on whether each item has its labels.

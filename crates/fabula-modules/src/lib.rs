@@ -26,6 +26,7 @@ mod reading;
 mod search;
 mod slack;
 mod snapshot;
+mod sorting;
 mod stages;
 mod statements;
 mod tasks;
@@ -47,6 +48,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(waiting::Waiting),
         Box::new(statements::Statements),
         Box::new(tasks::Tasks),
+        Box::new(sorting::Sorting),
         Box::new(reading::Reading),
         Box::new(outcomes::Outcomes),
         Box::new(pages::Pages),

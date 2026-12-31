@@ -25,6 +25,7 @@ pub mod model;
 pub mod process;
 pub mod reader;
 pub mod registry;
+pub mod sorted;
 pub mod status;
 pub mod steps;
 pub mod store;
