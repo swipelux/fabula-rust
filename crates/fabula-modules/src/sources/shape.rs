@@ -1,12 +1,15 @@
 //! Turns a JSON record into a document, by a description in the config. Used by every adapter that is driven by one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fabula_core::protocol::{
     AdapterError, Document, DocumentKind, Key, Organisation, Party, Segment, Timestamp,
 };
+use percent_encoding::percent_decode_str;
 use serde::Deserialize;
 use serde_json::Value;
+
+use super::talk::{self, SaidShape};
 
 /// Where in a record each part of the document is. A place is a dotted path: `company.domain`, `emails.0`. An address,
 /// a domain or a key may be several of one party's: `domains.*.domain`.
@@ -16,15 +19,15 @@ pub struct Shape {
     #[serde(default = "record")]
     pub kind: DocumentKind,
     pub channel: String,
-    /// A template: `{name} ({stage})`.
+    /// A template: `{name} ({stage})`. Of several the first that can be filled.
     #[serde(default)]
-    pub title: Option<String>,
+    pub title: Option<OneOf>,
     /// A template.
     #[serde(default)]
     pub url: Option<String>,
-    /// The place of a date: RFC 3339, a plain day, or seconds since 1970.
+    /// The place of a date: RFC 3339, a plain day, or seconds since 1970. Of several the first that holds one.
     #[serde(default)]
-    pub at: Option<String>,
+    pub at: Option<OneOf>,
     /// Places whose text becomes the document's.
     #[serde(default)]
     pub text: Vec<String>,
@@ -33,6 +36,52 @@ pub struct Shape {
     pub fields: BTreeMap<String, FieldShape>,
     #[serde(default)]
     pub parties: Vec<PartyShape>,
+    /// What people said, one after the other.
+    #[serde(default)]
+    pub said: Vec<SaidShape>,
+    /// What nobody should read. It is kept and not shown.
+    #[serde(default)]
+    pub noise: Vec<NoiseShape>,
+}
+
+/// One, or several of which the first counts that the record has.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum OneOf {
+    One(String),
+    FirstOf(Vec<String>),
+}
+
+impl OneOf {
+    fn find<T>(&self, look: impl Fn(&str) -> Option<T>) -> Option<T> {
+        match self {
+            Self::One(one) => look(one),
+            Self::FirstOf(list) => list.iter().find_map(|one| look(one)),
+        }
+    }
+}
+
+/// `{ without = "transcript", why = "no transcript yet" }`, or `{ at = "status", is = ["draft"], why = "a draft" }`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoiseShape {
+    /// A record with nothing at this place.
+    #[serde(default)]
+    without: Option<String>,
+    /// A record with one of `is` at this place.
+    #[serde(default)]
+    at: Option<String>,
+    #[serde(default)]
+    is: Vec<String>,
+    why: String,
+}
+
+impl NoiseShape {
+    fn fits(&self, record: &Value) -> bool {
+        let lacks = self.without.as_ref().is_some_and(|place| !holds(record, place));
+        let told = self.at.as_ref().and_then(|place| text_at(record, place));
+        lacks || told.is_some_and(|told| self.is.contains(&told))
+    }
 }
 
 /// Where a field's value is, and what it is when the number alone would not say.
@@ -52,6 +101,12 @@ pub enum FieldShape {
 impl FieldShape {
     fn value(&self, record: &Value) -> Option<Value> {
         match self {
+            Self::Place(place) if place.contains('*') => {
+                let mut all = texts_at(record, place);
+                let mut met = BTreeSet::new();
+                all.retain(|one| met.insert(one.clone()));
+                (!all.is_empty()).then(|| all.into())
+            }
             Self::Place(place) => at(record, place).cloned(),
             Self::Date { date: place } => Some(date(at(record, place)?)?.to_string().into()),
             Self::Money { cents, currency } => {
@@ -81,7 +136,7 @@ fn units(currency: &str) -> f64 {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartyShape {
-    /// The place of a list with one party each. Without it the record itself is about one party.
+    /// The place of a list with one party each: `contacts`, `invitees.*.guests`. Without it the record itself is about one party.
     #[serde(default)]
     pub list: Option<String>,
     #[serde(default)]
@@ -99,6 +154,18 @@ pub struct PartyShape {
     pub domain: Option<String>,
     #[serde(default)]
     pub organisation_keys: BTreeMap<String, String>,
+}
+
+/// A key by its kind. `linkedin` is the address of a person's page, which every tool writes in a way of its own: it becomes
+/// `in/ann-lee`. A company's page is nobody's key: some tools put it with each of the people who work there.
+fn key(kind: &str, value: &str) -> Option<Key> {
+    if kind != "linkedin" {
+        return Some(Key::new(kind, value));
+    }
+    let (_, rest) = value.split_once("linkedin.com/in/")?;
+    let name = rest.split(['/', '?', '#']).next().filter(|name| !name.is_empty())?;
+    let name = percent_decode_str(name).decode_utf8().ok()?.to_lowercase();
+    Some(Key::new(kind, format!("in/{name}")))
 }
 
 const fn record() -> DocumentKind {
@@ -133,23 +200,61 @@ pub fn texts_at(value: &Value, place: &str) -> Vec<String> {
     list.into_iter().flatten().flat_map(|one| texts_at(one, rest.trim_start_matches('.'))).collect()
 }
 
-/// Removes what stands at a place, if anything does.
-pub fn take_out(value: &mut Value, place: &str) {
-    let (parent, name) = place.rsplit_once('.').unwrap_or(("", place));
-    let mut here = value;
-    for step in parent.split('.').filter(|step| !step.is_empty()) {
-        let Some(next) = (match here {
-            Value::Object(map) => map.get_mut(step),
-            Value::Array(list) => step.parse::<usize>().ok().and_then(|place| list.get_mut(place)),
-            _ => None,
-        }) else {
-            return;
-        };
-        here = next;
+/// Every one of the list at a place. `.*.` in it is every one of a list on the way: `invitees.*.answers`.
+pub fn each_at<'a>(value: &'a Value, place: &str) -> Vec<&'a Value> {
+    match place.split_once(".*.") {
+        Some((list, rest)) => each_at(value, list).into_iter().flat_map(|one| each_at(one, rest)).collect(),
+        None => at(value, place).and_then(Value::as_array).into_iter().flatten().collect(),
     }
-    if let Value::Object(map) = here {
+}
+
+/// Whether anything stands at a place. An empty text, an empty list and `false` are nothing.
+pub fn holds(value: &Value, place: &str) -> bool {
+    at(value, place).is_some_and(|found| match found {
+        Value::Null => false,
+        Value::Bool(yes) => *yes,
+        Value::Number(_) => true,
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Array(list) => !list.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+    })
+}
+
+/// Puts something at a place, in place of what stands there. What is on the way and holds nothing yet is made.
+pub fn put_in(value: &mut Value, place: &str, found: Value) {
+    let mut here = value;
+    for step in place.split('.').filter(|step| !step.is_empty()) {
+        if !here.is_object() {
+            *here = Value::Object(serde_json::Map::new());
+        }
+        here = &mut here[step];
+    }
+    *here = found;
+}
+
+/// Removes what stands at a place, if anything does. `*` in it is every one of a list: `invitees.*.cancel_url`.
+pub fn take_out(value: &mut Value, place: &str) {
+    if let Some((list, rest)) = place.split_once(".*.") {
+        let found = here(value, list).and_then(Value::as_array_mut);
+        found.into_iter().flatten().for_each(|one| take_out(one, rest));
+        return;
+    }
+    let (parent, name) = place.rsplit_once('.').unwrap_or(("", place));
+    if let Some(Value::Object(map)) = here(value, parent) {
         map.remove(name);
     }
+}
+
+fn here<'a>(value: &'a mut Value, place: &str) -> Option<&'a mut Value> {
+    let mut here = value;
+    for step in place.split('.').filter(|step| !step.is_empty()) {
+        here = match here {
+            Value::Object(map) => map.get_mut(step)?,
+            Value::Array(list) => list.get_mut(step.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(here)
 }
 
 /// What stands at a place, as text. None when it is empty. Several places joined with ` + ` are one text, and an empty one of them is
@@ -207,9 +312,9 @@ impl Shape {
         let mut document = Document {
             kind: self.kind,
             channel: self.channel.clone(),
-            title: self.title.as_ref().and_then(|title| fill(title, record)),
+            title: self.title.as_ref().and_then(|title| title.find(|title| fill(title, record))),
             url: self.url.as_ref().and_then(|url| fill(url, record)),
-            at: self.at.as_ref().and_then(|place| date(at(record, place)?)),
+            at: self.at.as_ref().and_then(|places| places.find(|place| date(at(record, place)?))),
             segments: self
                 .text
                 .iter()
@@ -217,16 +322,11 @@ impl Shape {
                 .map(Segment::body)
                 .collect(),
             fields: fields.collect(),
-            ..Document::default()
+            parties: self.people(record),
+            noise: self.noise.iter().find(|noise| noise.fits(record)).map(|noise| noise.why.clone()),
         };
-        for shape in &self.parties {
-            match &shape.list {
-                None => document.parties.extend(shape.party(record)),
-                Some(list) => {
-                    let found = at(record, list).and_then(Value::as_array);
-                    document.parties.extend(found.into_iter().flatten().filter_map(|one| shape.party(one)));
-                }
-            }
+        for said in &self.said {
+            said.add(record, &mut document);
         }
         let says_something = !document.segments.is_empty()
             || !document.fields.is_empty()
@@ -239,6 +339,24 @@ impl Shape {
         }
         Ok(document)
     }
+
+    fn people(&self, record: &Value) -> Vec<Party> {
+        let of = |shape: &PartyShape| -> Vec<Party> {
+            match &shape.list {
+                None => shape.party(record).into_iter().collect(),
+                Some(list) => each_at(record, list).into_iter().filter_map(|one| shape.party(one)).collect(),
+            }
+        };
+        let mut people: Vec<Party> = Vec::new();
+        for party in self.parties.iter().flat_map(of) {
+            // Who recorded a call is also on its invitation: in a conversation each is told once, as what they were called first.
+            if self.kind != DocumentKind::Conversation || !people.iter().any(|held| talk::same(held, &party))
+            {
+                people.push(party);
+            }
+        }
+        people
+    }
 }
 
 impl PartyShape {
@@ -246,7 +364,7 @@ impl PartyShape {
         let get = |place: &Option<String>| place.as_ref().and_then(|place| text_at(record, place));
         let keys = |places: &BTreeMap<String, String>| -> Vec<Key> {
             let of = |(kind, place): (&String, &String)| {
-                texts_at(record, place).into_iter().map(|value| Key::new(kind, value)).collect::<Vec<_>>()
+                texts_at(record, place).iter().filter_map(|value| key(kind, value)).collect::<Vec<_>>()
             };
             places.iter().flat_map(of).collect()
         };
@@ -337,6 +455,28 @@ mod tests {
         assert_eq!((one.title.as_deref(), &one.fields["value"]), (Some("Reed"), &json!(250.0)));
         let none = told(json!({ "name": { "first": "" }, "value": 0 }));
         assert_eq!((none.title, &none.fields["value"]), (None, &json!(0.0)));
+    }
+
+    #[test]
+    fn a_page_on_linkedin_is_one_key_however_it_is_written_and_a_companys_page_is_none() {
+        let one = Key::new("linkedin", "in/zoë-lee");
+        for url in [
+            "https://www.linkedin.com/in/zo%C3%AB-lee/",
+            "linkedin.com/in/Zoë-Lee?trk=x",
+            "https://de.linkedin.com/in/zoë-lee/details/experience",
+        ] {
+            assert_eq!(key("linkedin", url), Some(one.clone()), "{url}");
+        }
+        for url in ["https://www.linkedin.com/company/fund", "https://www.linkedin.com/in/", "zoë-lee"] {
+            assert_eq!(key("linkedin", url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn what_is_left_out_of_a_list_is_left_out_of_each() {
+        let mut record = json!({ "a": [{ "b": [{ "x": 1, "y": 2 }] }, { "b": [{ "x": 3 }] }, {}] });
+        take_out(&mut record, "a.*.b.*.x");
+        assert_eq!(record, json!({ "a": [{ "b": [{ "y": 2 }] }, { "b": [{}] }, {}] }));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use fabula_core::claim::{self, Claim, ClaimKind};
-use fabula_core::document::Text;
+use fabula_core::document::{Stretch, Text};
 use fabula_core::evidence::{Evidence, locate};
 use fabula_core::model::{Model, ModelError, wait_after};
 use fabula_core::rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -47,6 +47,14 @@ struct Settings {
     /// A longer text is read in parts.
     #[serde(default = "part")]
     most_chars: usize,
+    /// Channels in which a conversation is read only once someone from outside has written in it. Outreach is mostly the same words sent to
+    /// thousands who never answer, and each reading costs.
+    #[serde(default = "outreach")]
+    answered_only: Vec<String>,
+}
+
+fn outreach() -> Vec<String> {
+    vec!["linkedin".into()]
 }
 
 fn reader() -> String {
@@ -217,6 +225,12 @@ fn prove(
     Ok((value.to_owned(), found))
 }
 
+/// Whether anyone but us wrote in it. A speaker nobody knows counts: they may be from outside.
+fn is_answered(text: &Text) -> bool {
+    let says = |one: &Stretch| text.text.get(one.start..one.stop).is_some_and(|said| !said.trim().is_empty());
+    text.stretches.iter().any(|one| one.role == "body" && one.side != "us" && one.side != "bot" && says(one))
+}
+
 fn describe(db: &Connection, id: &str) -> Result<Item> {
     Ok(db.query_row("select kind, channel, title, at from document where item_id = ?1", [id], |row| {
         Ok(Item { kind: row.get(0)?, channel: row.get(1)?, title: row.get(2)?, at: row.get(3)? })
@@ -272,7 +286,7 @@ impl Step for Read {
     }
 
     fn passes_over(&self) -> String {
-        self.model.may_read().join(" ")
+        format!("{} {}", self.model.may_read().join(" "), self.settings.answered_only.join(" "))
     }
 
     fn on_change(&self) -> OnChange {
@@ -293,6 +307,9 @@ impl Step for Read {
         let asked = self.asked(&about);
         if asked.is_empty() {
             return Ok(Done::Skip("no question is for this kind of text".into()));
+        }
+        if self.settings.answered_only.contains(&about.channel) && !is_answered(&text) {
+            return Ok(Done::Skip("nobody from outside has answered yet".into()));
         }
         let subject = match subject {
             Subject::Nobody => return Ok(Done::Skip("nobody from outside took part".into())),

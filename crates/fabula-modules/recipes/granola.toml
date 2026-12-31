@@ -1,0 +1,54 @@
+# Granola: recorded calls with their transcripts, of every note that the key may read.
+#
+# From a day on: vars = { since = "2026-01-01" }
+base = "https://public-api.granola.ai/v1"
+headers = { authorization = "Bearer {token}" }
+pause_ms = 400
+vars = { since = "2000-01-01" }
+
+[[streams]]
+name = "calls"
+path = "/notes"
+query = { page_size = "30", created_after = "{since}T00:00:00Z" }
+items = "notes"
+paging = { kind = "cursor", next = "cursor", param = "cursor", more = "hasMore" }
+changes = { param = "updated_after", field = "updated_at", back = "1h" }
+deleted = "deleted_at"
+# The first four change with nothing said. What someone wrote for themselves during a call is not for the others.
+leave_out = ["attachments", "folder_membership", "space_membership", "updated_at", "private_notes_text", "private_notes_markdown"]
+more = [{ path = "/notes/{id}", query = { include = "transcript" } }]
+
+[streams.document]
+kind = "conversation"
+channel = "call"
+title = ["{title}", "{calendar_event.event_title}"]
+url = "{web_url}"
+at = ["calendar_event.scheduled_start_time", "created_at"]
+noise = [{ without = "transcript", why = "no transcript yet" }]
+
+[[streams.document.parties]]
+name = "owner.name"
+email = "owner.email"
+role = "host"
+
+[[streams.document.parties]]
+list = "attendees"
+name = "name"
+email = "email"
+role = "attendee"
+
+[[streams.document.parties]]
+list = "calendar_event.invitees"
+name = "name"
+email = "email"
+role = "invited"
+
+# Granola tells the microphone of whoever recorded from all the others. With one other on the call, that is who spoke.
+[[streams.document.said]]
+list = "transcript"
+text = "{text}"
+at = "start_time"
+speaker = "speaker.source"
+roles = { microphone = "host" }
+others = "Someone else on the call"
+join = 1500

@@ -29,6 +29,7 @@ html2text = "0.17"
 jiff.workspace = true
 imap = { version = "3.0.0-alpha.15", default-features = false, optional = true }
 imap-proto = { version = "0.16", optional = true }
+percent-encoding = "2"
 mail-parser = { version = "1", features = ["full_encoding"], optional = true }
 postgres = { version = "0.19", optional = true }
 rrule = { version = "0.14", optional = true }

@@ -1,0 +1,57 @@
+# HeyReach: the conversations on LinkedIn of everyone who sends with it. The key is made under Integrations, HeyReach API.
+#
+# These are whole inboxes, not only what a campaign wrote: tell the people whose they are, or give the source an audience of its own.
+#
+# From a day on: vars = { since = "2026-01-01" }
+base = "https://api.heyreach.io/api/public"
+headers = { X-API-KEY = "{token}" }
+pause_ms = 400
+vars = { since = "2000-01-01" }
+
+[[streams]]
+name = "conversations"
+path = "/inbox/GetConversationsV3"
+body = { limit = 100, filters = {}, from = "{since}T00:00:00Z" }
+items = "items"
+# The same conversation has another number in each inbox.
+id = "{linkedInAccountId}:{id}"
+paging = { kind = "cursor", next = "nextCursor", param = "cursor", more = "hasNextPage" }
+# A message can come in late, with the time it was written.
+changes = { param = "from", field = "lastMessageAt", back = "2d" }
+leave_out = [
+    "read",
+    "correspondentProfile.imageUrl", "correspondentProfile.connections", "correspondentProfile.followers",
+    "linkedInAccount.authIsValid", "linkedInAccount.isValidNavigator", "linkedInAccount.isValidRecruiter",
+    "linkedInAccount.searchCooldown", "linkedInAccount.connectionRequestCooldown", "linkedInAccount.connectionNoteCooldown",
+    "linkedInAccount.inMailCooldown",
+]
+
+[streams.document]
+kind = "conversation"
+channel = "linkedin"
+title = [
+    "{correspondentProfile.firstName + correspondentProfile.lastName} ({correspondentProfile.companyName})",
+    "{correspondentProfile.firstName + correspondentProfile.lastName}",
+]
+url = "{correspondentProfile.profileUrl}"
+at = "lastMessageAt"
+fields = { campaigns = "correspondentProfile.autoTags.*.campaignName", position = "correspondentProfile.position" }
+
+[[streams.document.parties]]
+name = "linkedInAccount.firstName + linkedInAccount.lastName"
+email = "linkedInAccount.emailAddress"
+keys = { linkedin = "linkedInAccount.profileUrl" }
+role = "sender"
+
+[[streams.document.parties]]
+name = "correspondentProfile.firstName + correspondentProfile.lastName"
+keys = { linkedin = "correspondentProfile.profileUrl" }
+organisation = "correspondentProfile.companyName"
+role = "correspondent"
+
+[[streams.document.said]]
+list = "messages"
+text = "{body}"
+at = "createdAt"
+speaker = "sender"
+roles = { ME = "sender", CORRESPONDENT = "correspondent" }

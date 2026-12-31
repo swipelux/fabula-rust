@@ -78,7 +78,7 @@ fields = { job = "jobTitle", linkedin = "linkedinLink.primaryLinkUrl" }
 name = "name.firstName + name.lastName"
 email = "emails.primaryEmail"
 role = "contact"
-keys = { twenty_person = "id" }
+keys = { twenty_person = "id", linkedin = "linkedinLink.primaryLinkUrl" }
 organisation_keys = { twenty_company = "companyId" }
 
 [[streams]]
