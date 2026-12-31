@@ -253,3 +253,93 @@ fn an_answer_for_several_is_for_each_of_them_however_often_it_is_said() {
     assert_eq!(sees(&ann.beside(one(&ben)).beside(one(&ann))), 0);
     assert_eq!(sees(&ann.within(&["owners".into()]).within(&["everyone".into()])), 0);
 }
+
+/// Ann's own mail is for her alone, but for what she writes with a customer.
+const ANNS_MAIL: &str = "[[visibility.rules]]\nwhen = { source = 'mail', label = 'customer' }\naudience = 'everyone'\n\
+                         [[visibility.rules]]\nwhen = { source = 'mail', person = 'ann' }\naudience = 'owners'\n";
+
+#[test]
+fn a_rule_can_ask_whether_a_person_of_ours_took_part() {
+    let bench = Bench::new(&["mail", "chat"], ANNS_MAIL);
+    let (ann, ben) = (person("Ann", "Ann@acme.test"), person("Ben", "ben@acme.test"));
+    let (kim, lea) = (person("Kim", "kim@lake.test"), person("Lea", "lea@home.test"));
+    bench.source("mail").put("a", mail("An offer", ann.clone(), lea.clone(), "Do you want to join us?"));
+    bench.source("mail").put("b", mail("Lunch", ben.clone(), lea, "At noon?"));
+    bench.source("mail").put("c", mail("Prices", kim, ann.clone(), "What does it cost?"));
+    bench.source("chat").put("d", mail("In a channel", ann, ben, "Hello."));
+    bench.take("mail");
+    bench.take("chat");
+    assert_eq!(bench.titles("ben"), ["In a channel", "Lunch"]);
+    assert_eq!(bench.titles("ann"), ["An offer", "In a channel", "Lunch", "Prices"]);
+    let lake = bench.ask("ann", "select id from entities where name = 'lake.test' or name = 'Lake'");
+    let lake = lake.first().map(|row| row["id"].as_str().unwrap().to_owned());
+    let lake = lake.unwrap_or_else(|| entity_of(&bench, "lake.test"));
+    let (config, clock) = (&bench.brain.config, &bench.clock);
+    bench
+        .brain
+        .store
+        .write(|tx| identity::label(tx, config, clock, &lake, "customer", ("ann", None)))
+        .unwrap();
+    assert_eq!(bench.titles("ben"), ["In a channel", "Lunch", "Prices"]);
+}
+
+fn entity_of(bench: &Bench, domain: &str) -> String {
+    let sql = "select entity_id from entity_key where kind = 'domain' and value = ?1";
+    bench.brain.store.read(|db| Ok(db.query_row(sql, [domain], |row| row.get(0))?)).unwrap()
+}
+
+/// Ben has another address now, and his old one went to Ann. What was written to it before was for him.
+#[test]
+fn a_rule_for_a_person_goes_by_who_had_the_address_then() {
+    let rule = "[[visibility.rules]]\nwhen = { person = 'ben' }\naudience = 'owners'\n";
+    let bench = Bench::new(&["mail"], rule);
+    let before = mail("Before", person("Lea", "lea@home.test"), person("Ben", "ben@acme.test"), "Hello.");
+    bench.source("mail").put("a", before);
+    bench.take("mail");
+    assert_eq!((bench.titles("ben").len(), bench.titles("ann").len()), (0, 1));
+    let bench = bench.restart(|config| {
+        config
+            .replace(
+                "email = \"ben@acme.test\"",
+                "email = \"ben.ray@acme.test\"\nformer = [\"ben@acme.test\"]",
+            )
+            .replace("email = \"ann@acme.test\"", "email = \"ben@acme.test\"\nsince = \"2026-02-01\"")
+    });
+    assert_eq!((bench.titles("ben").len(), bench.titles("ann").len()), (0, 1));
+}
+
+#[test]
+fn a_rule_for_someone_there_is_not_is_a_mistake() {
+    let folder = std::env::temp_dir();
+    let rule = "[[visibility.rules]]\nwhen = { person = 'anne' }\naudience = 'owners'\n";
+    let wrong = fabula_core::Config::parse(&format!("{}\n{rule}", common::COMPANY), &folder).unwrap_err();
+    assert!(wrong.to_string().contains("no person `anne`"), "{wrong}");
+}
+
+/// Ben may read the talk in the channel, whoever is in it. That they are an investor he learns nowhere.
+#[test]
+fn a_label_is_not_told_to_whom_it_keeps_things_from() {
+    let rules = "[[visibility.rules]]\nwhen = { source = 'chat' }\naudience = 'everyone'\n\
+                 [[visibility.rules]]\nwhen = { label = 'investor' }\naudience = 'owners'\n";
+    let bench = Bench::new(&["chat"], rules);
+    let vic = person("Vic", "vic@fund.test");
+    bench.source("chat").put("a", mail("Hello", vic, person("Ben", "ben@acme.test"), "Hello."));
+    bench.take("chat");
+    let fund = entity_of(&bench, "fund.test");
+    for label in ["investor", "customer"] {
+        let (config, clock) = (&bench.brain.config, &bench.clock);
+        bench
+            .brain
+            .store
+            .write(|tx| identity::label(tx, config, clock, &fund, label, ("ann", None)))
+            .unwrap();
+    }
+    let told = |who: &str| {
+        let rows = bench.ask(who, "select label from labels order by label");
+        rows.iter().map(|row| row["label"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(bench.titles("ben"), ["Hello"]);
+    assert_eq!(told("ann"), ["customer", "investor"]);
+    assert_eq!(told("ben"), ["customer"]);
+    assert_eq!(told("helper"), ["customer"]);
+}

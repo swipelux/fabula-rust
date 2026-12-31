@@ -168,6 +168,8 @@ pub struct When {
     pub channel: Option<String>,
     /// A person or an organisation with this label took part.
     pub label: Option<String>,
+    /// This one of yours took part, by their name under `[people]`: they wrote, got or were copied on it, were asked to it, spoke in it.
+    pub person: Option<String>,
     /// One of these stands in the title, as a whole word, in any case.
     #[serde(default)]
     pub title_words: Vec<String>,
@@ -314,6 +316,10 @@ impl Config {
         self.visibility.rules.iter().any(|rule| rule.when.label.is_some())
     }
 
+    pub(crate) fn has_person_rules(&self) -> bool {
+        self.visibility.rules.iter().any(|rule| rule.when.person.is_some())
+    }
+
     fn names(&self) -> impl Iterator<Item = &String> {
         self.people.keys().chain(self.agents.keys())
     }
@@ -362,23 +368,7 @@ impl Config {
         for (place, rule) in self.visibility.rules.iter().enumerate() {
             let at = format!("visibility.rules[{place}]");
             known(at.clone(), &rule.audience)?;
-            let source = rule.when.source.as_ref();
-            if let Some(source) =
-                source.filter(|one| *one != crate::collect::OWN && !self.sources.contains_key(*one))
-            {
-                return Err(Error::config(
-                    at,
-                    format!("no source `{source}`, so the rule would fit nothing"),
-                ));
-            }
-        }
-        let no_word = |word: &&String| !word.chars().any(char::is_alphanumeric);
-        let mut words = self.visibility.rules.iter().flat_map(|rule| &rule.when.title_words);
-        if let Some(word) = words.find(no_word) {
-            return Err(Error::config(
-                "visibility.rules",
-                format!("`{word}` holds no word, so it would fit nothing"),
-            ));
+            self.check_rule(&at, &rule.when)?;
         }
         for (name, person) in &self.people {
             if let Some(since) = person.since.as_ref().filter(|since| !is_day(since)) {
@@ -402,6 +392,22 @@ impl Config {
                     format!("no person `{person}`"),
                 ));
             }
+        }
+        Ok(())
+    }
+
+    /// A rule that can fit nothing is a mistake: one would think that it keeps something back.
+    fn check_rule(&self, at: &str, when: &When) -> Result<()> {
+        let nothing = |what: String| Err(Error::config(at, format!("{what}, so the rule would fit nothing")));
+        let there = |one: &&String| *one == crate::collect::OWN || self.sources.contains_key(*one);
+        if let Some(source) = when.source.as_ref().filter(|one| !there(one)) {
+            return nothing(format!("no source `{source}`"));
+        }
+        if let Some(person) = when.person.as_ref().filter(|one| !self.people.contains_key(*one)) {
+            return nothing(format!("no person `{person}` under [people]"));
+        }
+        if let Some(word) = when.title_words.iter().find(|word| !word.chars().any(char::is_alphanumeric)) {
+            return nothing(format!("`{word}` holds no word"));
         }
         Ok(())
     }

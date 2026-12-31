@@ -10,17 +10,18 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Statement, ToSql};
 use serde_json::{Map, Value};
 
-use crate::{Error, Result, Store, Who};
+use crate::{Error, Result, Store, Who, audience};
 
 /// A question that runs longer is stopped. Most take well under a second; the first one after a start waits for the disk.
 const PATIENCE: Duration = Duration::from_secs(30);
 /// Rows of an answer that are read at all.
 const MOST_ROWS: usize = 500;
 
-/// A view readers may ask. Its SQL reads the tables, and says who may see a row with three marks:
+/// A view readers may ask. Its SQL reads the tables, and says who may see a row with four marks:
 ///
 /// - `{shown i}`: the row `i` of `item` shows to this reader.
 /// - `{mine t.audience_id}`: this reader is in the audience the row itself names.
+/// - `{told l}`: the label of the row `l` of `entity_label` is one this reader may know: no rule keeps anything from them by it.
 /// - `{backed c.id}`: the thing with this id was made from items that all show to this reader, and its quotes still stand.
 #[derive(Clone, Debug)]
 pub struct View {
@@ -78,6 +79,7 @@ impl View {
                 Some(("shown", item)) => sql.push_str(&shown(item)),
                 Some(("mine", audience)) => sql.push_str(&mine(audience)),
                 Some(("backed", thing)) => sql.push_str(&backed(thing)),
+                Some(("told", label)) => sql.push_str(&told(label)),
                 _ => return Err(Error::broken(format!("view {}: no mark `{mark}`", self.name))),
             }
             rest = after;
@@ -93,6 +95,10 @@ fn mine(audience: &str) -> String {
 
 fn shown(item: &str) -> String {
     format!("({item}.shown = 1 and {})", mine(&format!("{item}.audience_id")))
+}
+
+fn told(label: &str) -> String {
+    format!("({label}.label not in (select label from temp.kept_label))")
 }
 
 fn backed(thing: &str) -> String {
@@ -143,6 +149,14 @@ impl Reader {
         for audience in &audiences {
             connection.execute("insert into temp.my_audience (id) values (?1)", [audience])?;
         }
+        // A label that keeps a company's talks from someone would tell them why, wherever else they meet the company.
+        connection.execute(
+            "create temp table kept_label as select distinct kept.key as label
+             from main.meta m, json_each(m.value) kept, json_each(kept.value) reads
+             where m.key = ?1 and not exists (select 1 from main.audience a join temp.my_audience mine on mine.id = a.id
+                                              where a.from_source = 0 and a.name = reads.value)",
+            [audience::LABELS_KEPT],
+        )?;
         for view in views {
             view.make(&connection, &secret, fenced)?;
         }
@@ -539,7 +553,7 @@ pub fn kernel_views() -> Vec<View> {
             "What an entity is to the company: `customer`, `investor`. From the config, a person or a record.",
             "select distinct e.canonical_id as entity_id, l.label from main.entity_label l
              join main.entity e on e.id = l.entity_id left join main.item i on i.id = l.item_id
-             where (l.item_id is null or {shown i}) and exists (
+             where {told l} and (l.item_id is null or {shown i}) and exists (
                  select 1 from main.entity_seen s join main.entity same on same.id = s.entity_id
                  join main.item i on i.id = s.item_id where same.canonical_id = e.canonical_id and {shown i})",
         ),

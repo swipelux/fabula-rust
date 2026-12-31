@@ -5,6 +5,10 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **A rule can ask for a person of yours:** `when = { source = "mail", person = "ann" }` fits what Ann wrote, got or was asked to. So a founder's
+  mail can stay theirs, but for what is with a customer.
+- **A label is told to nobody it keeps things from.** Who may not read an investor's calls does not learn elsewhere that they are one: the view
+  `labels` and a stage that rests on the label leave it out for them.
 - **Private Slack channels can show to all of the audience:** `read_by = "audience"` beside `private = true`, as mail and calendars have it. One
   shared with a customer was held before, as Slack does not tell who is on their side.
 - **More automatic mail is told from what people write:** by more names of senders, and by the services that send for programs. `automatic` on a mail
