@@ -220,6 +220,32 @@ pub type Retracter = Arc<dyn Fn(&Asking<'_>, &str, &str) -> Result<Option<String
 /// Something more to say of an entity wherever it is shown: its stage, its open tasks. A module registers it under its own word.
 pub type Facet = Arc<dyn Fn(&Asking<'_>, &str) -> Result<Option<Value>> + Send + Sync>;
 
+/// What a brief is asked for.
+#[derive(Clone, Debug)]
+pub struct Span {
+    /// From this moment on.
+    pub since: String,
+    /// The moment it is asked.
+    pub now: String,
+    pub days: u32,
+    /// Only what is of this one of ours; none is all of us.
+    pub of: Option<Ours>,
+    /// How many of a list to show. A count goes with a longer one.
+    pub most: usize,
+}
+
+/// One of ours, as a section of a brief looks for them.
+#[derive(Clone, Debug)]
+pub struct Ours {
+    /// As the config calls them.
+    pub name: String,
+    /// The person they are in what was collected, when they took part in any of it.
+    pub entity: Option<String>,
+}
+
+/// What a module says in a brief of these days. Nothing when there is nothing to say.
+pub type Section = Arc<dyn Fn(&Asking<'_>, &Span) -> Result<Option<Value>> + Send + Sync>;
+
 /// Something that must always hold, asked of the real data. Gives what is wrong; nothing is well.
 pub trait Checkup: Send + Sync {
     fn name(&self) -> &str;
@@ -255,6 +281,8 @@ pub struct Registry {
     /// How each kind of thing that people and agents write is taken back, but for claims.
     pub retracters: BTreeMap<&'static str, Retracter>,
     pub facets: BTreeMap<&'static str, Facet>,
+    /// What each module says in a brief, by the section's name.
+    pub sections: BTreeMap<&'static str, Section>,
     pub checkups: Vec<Arc<dyn Checkup>>,
     /// What each module finds that a person must look at.
     pub lookouts: Vec<Lookout>,
@@ -320,6 +348,14 @@ impl Registry {
         say: impl Fn(&Asking<'_>, &str) -> Result<Option<Value>> + Send + Sync + 'static,
     ) {
         self.facets.insert(name, Arc::new(say));
+    }
+
+    pub fn section(
+        &mut self,
+        name: &'static str,
+        say: impl Fn(&Asking<'_>, &Span) -> Result<Option<Value>> + Send + Sync + 'static,
+    ) {
+        self.sections.insert(name, Arc::new(say));
     }
 
     pub fn lookout(&mut self, look: impl Fn(&Connection) -> Result<Vec<Trouble>> + Send + Sync + 'static) {

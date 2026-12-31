@@ -14,7 +14,7 @@ use fabula_core::claim::{self, Claim, ClaimKind};
 use fabula_core::document::Text;
 use fabula_core::evidence::{self, Evidence, Quote, locate};
 use fabula_core::model::{Model, ModelError, wait_after};
-use fabula_core::registry::{Answer, Asking, Job, Tool};
+use fabula_core::registry::{Answer, Asking, Job, Span, Tool};
 use fabula_core::rusqlite::{Connection, Transaction, params};
 use fabula_core::{
     Brain, Clock, Error, Manifest, Module, Registry, Result, Setup, Stop, Store, View, audience,
@@ -22,6 +22,7 @@ use fabula_core::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::brief::rows;
 use crate::pack::{Pack, Question};
 use crate::stages::text;
 use prompt::{Ended, Sheet};
@@ -109,6 +110,7 @@ impl Module for Outcomes {
             let found = asking.reader.query(sql, &[&entity], 30)?.rows;
             Ok((!found.is_empty()).then(|| found.into_iter().map(Value::Object).collect()))
         });
+        registry.section("matters", section);
         let ends: BTreeSet<&str> =
             questions.iter().flat_map(|one| one.ends.keys()).map(String::as_str).chain([OPEN]).collect();
         let topics: Vec<&str> = questions.iter().map(|one| one.id.as_str()).collect();
@@ -151,6 +153,30 @@ impl Module for Outcomes {
         });
         Ok(())
     }
+}
+
+/// What we owe and others owe us, how much of it, and what ended in these days.
+fn section(asking: &Asking<'_>, span: &Span) -> Result<Option<Value>> {
+    let entity = span.of.as_ref().map(|of| of.entity.clone().unwrap_or_default());
+    // Whoever took part in the talk in which it was said.
+    let of = "(?1 is null or exists (select 1 from evidence v join parties p on p.item_id = v.item_id where v.thing_id = m.id and p.person_id = ?1))";
+    let open = format!(
+        "select m.topic, m.side, count(*) as open from matters m where m.state = 'open' and {of} group by 1, 2 order by 3 desc"
+    );
+    let shown = "m.id, m.topic, m.side, m.value, m.state, (select e.name from entities e where e.id = m.entity_id) as name";
+    let ended = format!(
+        "select {shown} from matters m where m.ended_at >= ?2 and {of} order by m.ended_at desc, m.id"
+    );
+    let newest = format!(
+        "select {shown} from matters m where m.state = 'open' and m.side = 'us' and m.at >= ?2 and {of} order by m.at desc, m.id"
+    );
+    let open = rows(asking, &open, &[&entity], 30)?;
+    let ended = rows(asking, &ended, &[&entity, &span.since], span.most)?;
+    if open.is_empty() && ended.is_empty() {
+        return Ok(None);
+    }
+    let ours = rows(asking, &newest, &[&entity, &span.since], span.most)?;
+    Ok(Some(json!({ "open": open, "said_by_us_of_late": ours, "ended": ended })))
 }
 
 /// The topic of the claim that says how a matter of a topic ended.

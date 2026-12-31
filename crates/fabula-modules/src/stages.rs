@@ -1,10 +1,30 @@
 //! How far each company got, by the ladder of a pack. It is worked out as it is read, from what the reader may see: so it needs no
 //! job, is never late, and a call that is taken back takes the stage it showed with it.
 
+use fabula_core::registry::{Asking, Span};
 use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, View};
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use crate::brief::rows;
 use crate::pack::{ClaimSign, LabelSign, Pack, RecordSign, Sign, Stage, TalkSign};
+
+/// Which companies came to a new stage in these days, the furthest first.
+fn section(asking: &Asking<'_>, span: &Span) -> Result<Option<Value>> {
+    // Whose company it is no source says in one way, so it is only told of all of us.
+    if span.of.is_some() {
+        return Ok(None);
+    }
+    let by = rows(
+        asking,
+        "select title as stage, count(*) as companies from stage_steps where reached_at >= ?1 group by stage, title, rank order by rank desc",
+        &[&span.since],
+        30,
+    )?;
+    let furthest = "select s.entity_id, (select e.name from entities e where e.id = s.entity_id) as name, s.title as stage, substr(s.reached_at, 1, 10) as day, s.rests_on
+                    from stage_steps s where s.reached_at >= ?1 order by s.rank desc, s.reached_at desc, s.entity_id";
+    Ok((!by.is_empty())
+        .then_some(json!({ "by_stage": by, "furthest": rows(asking, furthest, &[&span.since], span.most)? })))
+}
 
 /// The view that tasks look into to see whether what they wait for came.
 pub const SIGNS: &str = "stage_signs";
@@ -66,6 +86,7 @@ impl Module for Stages {
                  where place = 1"
             ),
         ));
+        registry.section("moves", section);
         registry.facet("stage", |asking, entity| {
             let sql = "select stage, title, rank, reached_at, rests_on from stages where entity_id = ?1";
             Ok(asking.reader.query(sql, &[&entity], 1)?.rows.pop().map(Value::Object))

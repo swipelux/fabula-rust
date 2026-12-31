@@ -239,6 +239,7 @@ reading = { packs = ["sales"], model = "reader" }
 | `lookup` | The tools `about`, `find`, `companies`, `open` and `query` | on |
 | `search` | Passages, word search in 17 languages, the tool `search` | on |
 | `meetings` | Which recorded call took place for which meeting of a calendar | on |
+| `brief` | What to know now, for all of us or for one: who waits, what is due, what moved, and the next call with what to know before it | on |
 | `waiting` | Who waits for an answer, they for ours or we for theirs, by mail and in messages | on |
 | `labels` | Labels on people and companies, from a list or a record's field | on |
 | `statements` | `tell`, `correct` and `retract`: decisions, lessons and corrections with their author | on |

@@ -5,11 +5,13 @@ use fabula_core::claim::{self, Claim, ClaimKind};
 use fabula_core::collect;
 use fabula_core::evidence::{self, Evidence};
 use fabula_core::protocol::{Document, Key, Party, Segment};
-use fabula_core::registry::{Answer, Asking, Tool};
+use fabula_core::registry::{Answer, Asking, Span, Tool};
 use fabula_core::rusqlite::Transaction;
 use fabula_core::{Error, Manifest, Module, Registry, Result, Setup, audience, id};
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+use crate::brief::rows;
 
 const LONGEST: usize = 2_000;
 
@@ -26,6 +28,7 @@ impl Module for Statements {
     }
 
     fn install(&self, _: &Setup<'_>, registry: &mut Registry) -> Result<()> {
+        registry.section("told", section);
         let audience = json!({ "type": "string", "default": "everyone", "description": "Who may read it; you must be in it" });
         registry.tool(
             Tool::new(
@@ -81,6 +84,15 @@ fn everyone() -> String {
 
 fn lesson() -> String {
     "lesson".into()
+}
+
+/// What people and agents decided, corrected and told in these days, in their own words.
+fn section(asking: &Asking<'_>, span: &Span) -> Result<Option<Value>> {
+    let name = span.of.as_ref().map(|of| of.name.as_str());
+    let sql = "select id, kind, topic, (select e.name from entities e where e.id = c.entity_id) as name, value, by, substr(made_at, 1, 10) as day
+               from claims c where kind = 'decided' and made_at >= ?1 and (?2 is null or by = ?2) order by made_at desc, id";
+    let told = rows(asking, sql, &[&span.since, &name], span.most)?;
+    Ok((!told.is_empty()).then(|| told.into()))
 }
 
 #[derive(Deserialize)]

@@ -41,6 +41,7 @@ A module puts what it gives into the registry. The built-in ones do nothing else
 | Work on each item | `registry.step` | `reading/mod.rs` |
 | Work at a pace | `registry.job` | `alerts.rs` |
 | A line more wherever a company is shown | `registry.facet` | `stages.rs` |
+| A part of the brief of these days | `registry.section` | `waiting.rs` |
 | An adapter | the method `adapters` | `sources/mod.rs` |
 
 - **Who may see what:** ask through `asking.reader`, and a tool shows nobody more than they may see. A view of your own tables says who may see a

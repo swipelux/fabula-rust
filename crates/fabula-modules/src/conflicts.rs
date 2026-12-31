@@ -39,6 +39,13 @@ impl Module for Conflicts {
              settles it. Each side has its value, where and when it was said, and the item or claim it rests on.",
             &all.join(" union all "),
         ));
+        registry.section("conflicts", |asking, span| {
+            if span.of.is_some() {
+                return Ok(None);
+            }
+            let asks = crate::brief::rows(asking, "select ask from conflicts", &[], span.most)?;
+            Ok((!asks.is_empty()).then(|| asks.into()))
+        });
         registry.facet("conflicts", |asking, entity| {
             let sql =
                 "select topic, ask, value_a, source_a, value_b, source_b from conflicts where entity_id = ?1";
