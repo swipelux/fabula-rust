@@ -198,6 +198,22 @@ query = { envelopes = { user_id = "…" } }                                     
   keep a password.
 - **An envelope is read again when its status changes.** One that was taken back stays, with `voided` as its status and why.
 
+## A website
+
+Counts by day, and nothing of who came: `posthog` (visits by site and by where they came from), `google-analytics` (reads of each page, visits by kind of place)
+and `search-console` (how often Google showed a page and somebody chose it). Each recipe says at its top which key it takes and what goes into `vars`.
+
+```toml
+[sources.site]
+adapter = "http"
+every = "1d"
+audience = "everyone"
+secrets = { token = "env:POSTHOG_KEY" }
+config = { recipe = "posthog", vars = { project = "12345" } }
+```
+
+Each asks for the last sixty days, as late counts change a day for a while. What is older stays as it was.
+
 ## Databases
 
 `sql` runs queries you write on Postgres or SQLite, read-only. See [recipes](recipes.md). Give it a user that may read only what the

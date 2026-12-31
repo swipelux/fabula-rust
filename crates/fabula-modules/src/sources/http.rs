@@ -26,8 +26,11 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("calendly", include_str!("../../recipes/calendly.toml")),
     ("docusign", include_str!("../../recipes/docusign.toml")),
     ("github-releases", include_str!("../../recipes/github-releases.toml")),
+    ("google-analytics", include_str!("../../recipes/google-analytics.toml")),
     ("granola", include_str!("../../recipes/granola.toml")),
     ("heyreach", include_str!("../../recipes/heyreach.toml")),
+    ("posthog", include_str!("../../recipes/posthog.toml")),
+    ("search-console", include_str!("../../recipes/search-console.toml")),
     ("stripe", include_str!("../../recipes/stripe.toml")),
     ("twenty", include_str!("../../recipes/twenty.toml")),
 ];
@@ -457,7 +460,7 @@ impl Adapter for Reader {
         if let (Some(cursor), true) = (if ahead { Some(begun) } else { newest }, stream.changes.is_some()) {
             out.checkpoint(json!(cursor))?;
         }
-        Ok(Coverage { everything: ask.mode == Mode::Full })
+        Ok(Coverage { everything: ask.mode == Mode::Full && !stream.only_of_late })
     }
 
     fn normalize(&mut self, stream: &str, _: &str, raw: &[u8]) -> Result<Document, AdapterError> {

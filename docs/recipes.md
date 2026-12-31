@@ -46,8 +46,8 @@ organisation = "company.name"
 domain = "company.domain"
 ```
 
-**Built-in recipes** need no file: `config = { recipe = "attio" }`. There are `attio`, `calendly`, `docusign`, `github-releases`, `granola`,
-`heyreach`, `stripe` and `twenty`. Each was run against the real service, and a new one is taken only when it was. To add fields you made yourself, name
+**Built-in recipes** need no file: `config = { recipe = "attio" }`. There are `attio`, `calendly`, `docusign`, `github-releases`, `google-analytics`,
+`granola`, `heyreach`, `posthog`, `search-console`, `stripe` and `twenty`. Each was run against the real service, and a new one is taken only when it was. To add fields you made yourself, name
 them by stream: `config = { recipe = "twenty", fields = { opportunities = { region = "region" } } }`. `at = { opportunities = "inStageSince" }` takes the
 date of a stream's records from another place, and `query = { opportunities = { filter = "…" } }` asks its list for less. `rooms = { companies = { chat =
 "slackChannelId" } }` says that a company's record names its channel of the source `chat`, by the id or the address ([how that ties what is said
@@ -144,6 +144,12 @@ url = "https://accounts.example.com/oauth/token"
 form = { grant_type = "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion = "{jwt}" }
 jwt = { iss = "{app}", sub = "{user}", aud = "accounts.example.com", scope = "read" }      # `app` and `user` from `vars`
 ```
+
+## Numbers by day
+
+A service that counts gives a list that goes back only so far. `only_of_late = true` on the stream says so: what is older and no longer in the list is kept, and not
+taken for deleted. `{today}` and `{today-60}` in a path, a query or a body are days, for a service that takes no other word for one. A row that is itself a list
+has its places by number: `views = "8"`.
 
 ## Who said what
 

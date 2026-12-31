@@ -1,0 +1,36 @@
+# PostHog: how many came to each site by day, and from where. Counts alone: nobody who came is asked for. Make a personal API key with the scope
+# `query:read` for the one project.
+#
+# vars = { project = "12345" }                           # and host = "https://eu.posthog.com" for one in the EU
+#
+# Numbers of your own are a stream more in a recipe of yours: copy this file, and write the HogQL.
+base = "{host}/api/projects/{project}"
+headers = { authorization = "Bearer {token}" }
+vars = { host = "https://us.posthog.com" }
+
+[[streams]]
+name = "visits"
+path = "/query/"
+items = "results"
+# Each row is a list: 0 the day, 1 the site, 2 the host they came from, 3 to 5 what the link was tagged with, then the counts.
+id = "{0} {1} {2} {3} {4} {5}"
+# Late events change a day for a while. What lies further back is not asked for again, and stays.
+only_of_late = true
+
+[streams.body.query]
+kind = "HogQLQuery"
+query = """
+select toString(toDate(timestamp)) as day, coalesce(nullIf(toString(properties.$host), ''), '-') as site,
+    coalesce(nullIf(toString(properties.$session_entry_referring_domain), ''), '$direct') as came_from,
+    coalesce(nullIf(toString(properties.$session_entry_utm_source), ''), '-') as tag_source, coalesce(nullIf(toString(properties.$session_entry_utm_medium), ''), '-') as tag_medium,
+    coalesce(nullIf(toString(properties.$session_entry_utm_campaign), ''), '-') as tag_campaign,
+    uniq(person_id) as visitors, uniq(properties.$session_id) as visits, count() as views
+from events where event = '$pageview' and timestamp >= toDateTime('{today-60} 00:00:00') and timestamp < toDateTime('{today} 00:00:00')
+group by day, site, came_from, tag_source, tag_medium, tag_campaign order by views desc limit 10000
+"""
+
+[streams.document]
+kind = "record"
+channel = "website"
+at = "0"
+fields = { site = "1", came_from = "2", tag_source = "3", tag_medium = "4", tag_campaign = "5", visitors = "6", visits = "7", views = "8" }

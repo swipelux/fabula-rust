@@ -66,6 +66,9 @@ pub struct StreamRecipe {
     /// An item that holds anything at this place is marked as deleted.
     #[serde(default)]
     pub deleted: Option<String>,
+    /// The list goes back only so far, as one of numbers by day does. What is older and stands in it no more is kept, and not taken for deleted.
+    #[serde(default)]
+    pub only_of_late: bool,
     /// Places of an item that change with nothing said. They are not kept, so they make no revision.
     #[serde(default)]
     pub leave_out: Vec<String>,
@@ -223,9 +226,36 @@ impl StreamRecipe {
 
 /// Puts what is known into a template and leaves the rest open.
 fn put(text: &mut String, vars: &BTreeMap<String, String>) {
+    put_days(text, jiff::Timestamp::now());
     for (name, value) in vars.iter().filter(|(_, value)| !value.trim().is_empty()) {
         *text = text.replace(&format!("{{{name}}}"), value.trim());
     }
+}
+
+/// Puts days where a text leaves them open, for services that take no other word for one: `{today}`, and `{today-90}` for so many before it.
+fn put_days(text: &mut String, now: jiff::Timestamp) {
+    let mut done = String::new();
+    let mut rest = text.as_str();
+    while let Some((before, after)) = rest.split_once("{today") {
+        done.push_str(before);
+        let back = after.split_once('}').and_then(|(back, after)| {
+            let days = if back.is_empty() { 0 } else { back.strip_prefix('-')?.parse::<u16>().ok()? };
+            let day = now.checked_sub(jiff::SignedDuration::from_hours(24 * i64::from(days))).ok()?;
+            Some((day.strftime("%Y-%m-%d").to_string(), after))
+        });
+        match back {
+            Some((day, after)) => {
+                done.push_str(&day);
+                rest = after;
+            }
+            None => {
+                done.push_str("{today");
+                rest = after;
+            }
+        }
+    }
+    done.push_str(rest);
+    *text = done;
 }
 
 /// The same in every text of a body.
@@ -322,5 +352,24 @@ impl Recipe {
         let known = self.streams.iter().map(|one| &*one.name).collect::<Vec<_>>().join(", ");
         let found = self.streams.iter_mut().find(|stream| stream.name == name);
         found.ok_or_else(|| format!("`{word}` names no stream `{name}`; there are {known}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_day_is_put_where_a_text_leaves_it_open() {
+        let now = "2026-03-01T01:00:00Z".parse().unwrap();
+        for (open, filled) in [
+            ("from {today-90} to {today}", "from 2025-12-01 to 2026-03-01"),
+            ("{today-1}{today-1}", "2026-02-282026-02-28"),
+            ("{today+1} {today-x} {todays} {site} {today", "{today+1} {today-x} {todays} {site} {today"),
+        ] {
+            let mut text = open.to_owned();
+            put_days(&mut text, now);
+            assert_eq!(text, filled);
+        }
     }
 }
