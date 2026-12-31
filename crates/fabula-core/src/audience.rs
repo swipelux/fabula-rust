@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::collect::{LEFT_OUT, OWN};
 use crate::config::{Gone, When};
-use crate::{Clock, Config, Error, Result, Who, id, steps, store};
+use crate::{Clock, Config, Error, Result, Who, id, names, steps, store};
 
 /// Writes the config's audiences, and decides again for every item when the config decides otherwise than before.
 pub(crate) fn sync(tx: &Transaction<'_>, config: &Config, clock: &Clock) -> Result<()> {
@@ -307,6 +307,7 @@ pub(crate) fn decide_with_labelled(
     for entity in labelled {
         decide_for_entity(tx, config, clock, &entity)?;
     }
+    names::settle_of(tx, config, clock, item)?;
     decide(tx, config, clock, item)
 }
 
@@ -317,19 +318,24 @@ const LABELS: &str = "select distinct l.label from entity_seen s
      join entity_label l on l.entity_id = same.id
      where s.item_id = ?1";
 
-/// Those among them that something still says: the config, a person, or a record that is there.
+/// Those among them that something still says: the config, a person, or a record that is there. A company that the item gives by its name
+/// alone may be another of that name: its labels are not sure.
 const SURE: &str = "select distinct l.label from entity_seen s
      join entity e on e.id = s.entity_id
      join entity same on same.canonical_id = e.canonical_id
      join entity_label l on l.entity_id = same.id
-     where s.item_id = ?1 and l.sure = 1";
+     where s.item_id = ?1 and l.sure = 1
+         and not exists (select 1 from entity_key k where k.entity_id = e.id and k.kind = 'name')";
 
 /// Those of all records that may be the same: some item shows it, against what a person said of others; or a company of which no
-/// domain is known has someone with an address there.
+/// domain is known has someone with an address there; or the item gives a name that several go by. That goes from the name to the companies
+/// only: two that are called the same have no more to do with each other.
 const WIDE: &str = "with recursive near (id) as (
          select entity_id from entity_seen where item_id = ?1
          union select k.b from near cross join entity_link k on k.a = near.id where k.state in ('joined', 'proposed')
-         union select k.a from near cross join entity_link k on k.b = near.id where k.state in ('joined', 'proposed'))
+             and (k.rule <> 'a record calls it so' or exists (select 1 from entity_key n where n.entity_id = near.id and n.kind = 'name'))
+         union select k.a from near cross join entity_link k on k.b = near.id where k.state in ('joined', 'proposed')
+             and (k.rule <> 'a record calls it so' or exists (select 1 from entity_key n where n.entity_id = near.id and n.kind = 'name')))
      select distinct l.label from near cross join entity_label l on l.entity_id = near.id";
 
 /// Whether the steps that put labels on have been through the item as it is now.

@@ -180,7 +180,7 @@ code. `kind` says which it is, and with it who may write it:
 
 ## Identity
 
-A key (a domain, an address, an id) belongs to one entity. A name never joins two records; it only proposes.
+A key (a domain, an address, an id) belongs to one entity. A name is no key of a person, and a weak one of a company.
 
 Each key has a record of its own. A join is a **link between two records**, not a rewrite of them. Everything stays tied to the record
 it came with, and the canonical entity is worked out from the links. So undoing a join is removing a link, and is exact, whatever
@@ -190,7 +190,13 @@ happened since.
 with an address elsewhere. Only when no domain of a company is known is the domain of its people proposed, and a person decides.
 Nor does a page at a place where many have one: Facebook, Yelp, a shop at a marketplace. Add others to `company.shared_domains`.
 
-**A join stays until a person parts it** (`fabula part`), also when the item that showed it is deleted. Fabula never undoes one by
+**A company that an item gives by its name alone,** as a profile on LinkedIn does, is a record of its own: `name:lake pay`, without the
+legal form, however it is written. While the records of one company alone, in a CRM or a billing system, call it so, the talk counts as that
+company's. When two go by the name it is neither's. Either way the labels of all that go by it only hold the talk back and never open it, and
+no second company of that name, nor the end of a record, opens what was held. `fabula join name:lake domain:lake.example` says whose the name is,
+`fabula part` whose it is not. Words such as `Freelance` or `Stealth` name nobody; add those of your trade to `company.no_company`.
+
+**A join by keys stays until a person parts it** (`fabula part`), also when the item that showed it is deleted. Fabula never undoes one by
 itself, because that opens something: a label no longer reaches what it held. What a person said of two records stands
 against every item. If items then show something that goes against it by way of a third record, Fabula does not join them, and a label
 on either counts for both wherever that makes fewer people read. `fabula status` names such a pair.

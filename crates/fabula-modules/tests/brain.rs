@@ -100,6 +100,12 @@ fn the_companies_one_talks_with_come_with_the_last_talk_first() {
                                    { "name": "Ben Low", "keys": [{ "kind": "email", "value": "ben@acme.test" }], "role": "to" }],
                        "segments": [{ "speaker": 0, "text": "A lens for you." }] });
     fs::write(bench.folder.path().join("calls/shop.json"), mail.to_string()).unwrap();
+    // One of hundreds whom Ben wrote to on LinkedIn, who never answered.
+    let mut outreach = mail.clone();
+    outreach["channel"] = json!("linkedin");
+    outreach["parties"][1]["role"] = json!("sender");
+    outreach["segments"][0]["speaker"] = json!(1);
+    fs::write(bench.folder.path().join("calls/outreach.json"), outreach.to_string()).unwrap();
     bench.take();
     let hidden = bench.rows("ann", "select id from items where title = 'secret'")[0]["id"]
         .as_str()

@@ -11,7 +11,8 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, Transactio
 
 use crate::{Clock, Error, Result};
 
-const KERNEL: &[&str] = &[include_str!("schema.sql"), include_str!("schema_2.sql")];
+const KERNEL: &[&str] =
+    &[include_str!("schema.sql"), include_str!("schema_2.sql"), include_str!("schema_3.sql")];
 
 /// Everything Fabula holds. What it gives is not filtered: a reader gets a [`crate::Reader`] instead.
 pub struct Store {

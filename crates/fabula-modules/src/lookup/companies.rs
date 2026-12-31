@@ -11,7 +11,7 @@ pub fn tool() -> Tool {
     Tool::new(
         "companies",
         "The companies from outside that we talk with, the last talk first: how often, when and about what, and what is ahead. A \
-         company counts when one of us wrote to it or met it. To look one up by its name, use `find`.",
+         company counts when one of us wrote to it or met it, on LinkedIn when it answered. To look one up by its name, use `find`.",
         json!({ "type": "object", "additionalProperties": false, "properties": {
             "order": { "type": "string", "enum": ["latest", "most", "name"], "default": "latest" },
             "label": { "type": "string", "description": "Only those with this label: customer, investor, ..." },
@@ -47,12 +47,14 @@ const fn twenty_five() -> usize {
     25
 }
 
-/// Who only got a mail did not talk. Whoever wrote it, spoke, or was asked to a meeting and did not decline did.
+/// Who only got a mail did not talk. Whoever wrote it, spoke, or was asked to a meeting and did not decline did. On LinkedIn one writes to
+/// hundreds who never answer: there it takes a word of theirs.
 const TALKS: &str = "with ours as (
          select i.id, i.at, i.channel, i.title from items i
          where i.kind in ('conversation', 'event') and exists (
              select 1 from parties u where u.item_id = i.id and u.side = 'us'
-                 and coalesce(u.role, '') not in ('to', 'cc', 'bcc', 'declined'))),
+                 and coalesce(u.role, '') not in ('to', 'cc', 'bcc', 'declined'))
+             and (i.channel <> 'linkedin' or exists (select 1 from lines l where l.item_id = i.id and l.side = 'them'))),
      met as (
          select distinct p.organisation_id as entity_id, o.* from ours o join parties p on p.item_id = o.id
          where p.side = 'them' and p.organisation_id is not null),

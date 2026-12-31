@@ -75,11 +75,12 @@ impl Step for Parse {
 
     fn made_with(&self, source: &str) -> String {
         let us: Vec<_> = self.config.people.values().map(|person| (&person.email, &person.keys)).collect();
-        let company = (&self.config.company.domains, &self.config.company.shared_domains);
+        let company = &self.config.company;
+        let company = (&company.domains, &company.shared_domains, &company.name, &company.no_company);
         let version = self.versions().get(source).copied().unwrap_or_default();
         let (version, words) = (version.to_string(), format!("{company:?}{us:?}"));
         let shapes = self.shapes.get(source).filter(|shapes| !shapes.is_empty());
-        let parts = ["2", &version, &words].into_iter().chain(shapes.map(String::as_str));
+        let parts = ["3", &version, &words].into_iter().chain(shapes.map(String::as_str));
         id::hash_parts(&parts.collect::<Vec<_>>())
     }
 

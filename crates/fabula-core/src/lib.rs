@@ -6,6 +6,7 @@
 mod brain;
 mod clock;
 mod error;
+mod names;
 mod parse;
 mod who;
 mod workshop;

@@ -5,6 +5,9 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **A talk that gives a company by its name alone finds it:** a profile on LinkedIn that says "Lake Pay" counts as a talk with the one company
+  that your CRM calls so. Of two with the name it is neither's, and `fabula join` or `fabula part` settles it. Labels that come by a name only hold
+  back. `company.no_company` takes words that name nobody. Every item is worked through once more at the first start, with no model asked.
 - **A rule can ask for a person of yours:** `when = { source = "mail", person = "ann" }` fits what Ann wrote, got or was asked to. So a founder's
   mail can stay theirs, but for what is with a customer.
 - **A label is told to nobody it keeps things from.** Who may not read an investor's calls does not learn elsewhere that they are one: the view
