@@ -25,6 +25,6 @@ body:
     id: version
     attributes:
       label: Version and system
-      placeholder: fabula 0.2.0, macOS 15 on ARM
+      placeholder: fabula 0.3.0, macOS 15 on ARM
     validations:
       required: true

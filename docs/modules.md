@@ -15,9 +15,9 @@ name = "fabula"
 path = "src/main.rs"
 
 [dependencies]
-fabula-cli = { git = "https://github.com/swipelux/fabula-rust", tag = "v0.2.0" }
-fabula-core = { git = "https://github.com/swipelux/fabula-rust", tag = "v0.2.0" }
-fabula-modules = { git = "https://github.com/swipelux/fabula-rust", tag = "v0.2.0" }
+fabula-cli = { git = "https://github.com/swipelux/fabula-rust", tag = "v0.3.0" }
+fabula-core = { git = "https://github.com/swipelux/fabula-rust", tag = "v0.3.0" }
+fabula-modules = { git = "https://github.com/swipelux/fabula-rust", tag = "v0.3.0" }
 ```
 
 ```rust
