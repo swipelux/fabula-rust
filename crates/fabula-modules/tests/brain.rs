@@ -1220,3 +1220,45 @@ fn outreach_that_nobody_answered_is_shown_and_costs_no_model() {
     bench.take();
     assert_eq!(bench.asked(), 2);
 }
+
+#[test]
+fn an_answer_in_parts_is_kept_when_each_of_them_can_be_so() {
+    let pack = "[[questions]]\nid = 'price'\nask = 'What do they pay?'\nmany = true\n[questions.parts]\n\
+                amount = { needed = true, quoted = true }\nper = { values = ['month', 'once'], about = 'How often.' }\nnote = {}\n";
+    let bench =
+        Bench::with_files("[modules]\nreading = true\nconflicts = true", &[("packs/base/a.toml", pack)]);
+    bench.call("calls", "intro", "Vic: We pay 900 a month for it today.");
+    let answer = |parts: Value| json!({ "question": "price", "value": "", "parts": parts, "quotes": ["We pay 900 a month"] });
+    bench.answer(move |ask| {
+        let sent = format!("{ask:?}");
+        for words in ["`amount`, copied letter by letter from a quote, always given", "`per` (How often), one of month, once"] {
+            assert!(sent.contains(words), "{sent}");
+        }
+        let part = |name: &str, value: &str| json!({ "name": name, "value": value });
+        Ok(said(&json!({ "answers": [
+            answer(json!([part("amount", "900"), part("per", "month"), part("note", " "), part("else", "x")])),
+            answer(json!([part("amount", "9,000"), part("per", "month")])),
+            answer(json!([part("amount", "900"), part("per", "week")])),
+            answer(json!([part("per", "month")])),
+            answer(json!([])),
+        ] })))
+    });
+    bench.take();
+    let kept =
+        bench.rows("ben", "select value ->> 'amount' as amount, value ->> 'per' as per, value from claims");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!((&kept[0]["amount"], &kept[0]["per"]), (&json!("900"), &json!("month")));
+    assert_eq!(kept[0]["value"], r#"{"amount":"900","per":"month"}"#);
+}
+
+#[test]
+fn a_question_with_no_parts_is_asked_as_ever() {
+    let bench = Bench::new(READ);
+    bench.call("calls", "intro", "Vic: We need two invoices a month.");
+    bench.answer(|ask| {
+        assert!(!format!("{ask:?}").contains("parts"));
+        Ok(said(&json!({ "answers": [] })))
+    });
+    bench.take();
+    assert_eq!(bench.asked(), 1);
+}

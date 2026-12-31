@@ -1,5 +1,6 @@
 //! What the model is asked, and how its answer is taken apart.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use fabula_core::document::{Stretch, Text};
@@ -56,6 +57,9 @@ pub fn ask(about: &About, questions: &[&Question], heading: &Heading<'_>, part: 
         if !question.values.is_empty() {
             let _ = write!(text, " Values: {}.", question.values.join(", "));
         }
+        if !question.parts.is_empty() {
+            text.push_str(&parts_asked(question));
+        }
         if question.many {
             text.push_str(" May have several answers.");
         }
@@ -73,16 +77,53 @@ pub fn ask(about: &About, questions: &[&Question], heading: &Heading<'_>, part: 
     }
     let _ = write!(text, ":\n===\n{part}\n===");
     let ids: Vec<&str> = questions.iter().map(|question| question.id.as_str()).collect();
+    let parts: BTreeSet<&str> =
+        questions.iter().flat_map(|question| question.parts.keys()).map(String::as_str).collect();
     Ask {
         system: SYSTEM.into(),
         messages: vec![Message::User(text)],
-        schema: Some(schema(&ids)),
+        schema: Some(schema(&ids, &parts)),
         tools: Vec::new(),
         most_tokens: 16_000,
     }
 }
 
-fn schema(ids: &[&str]) -> Value {
+/// How an answer in parts is told. It stands with its question and not above, so that other questions are asked as ever.
+fn parts_asked(question: &Question) -> String {
+    let mut text = " The answer has parts: ".to_owned();
+    for (place, (name, part)) in question.parts.iter().enumerate() {
+        let _ = write!(text, "{}`{name}`", if place == 0 { "" } else { "; " });
+        if !part.about.is_empty() {
+            let _ = write!(text, " ({})", part.about.trim_end_matches('.'));
+        }
+        if !part.values.is_empty() {
+            let _ = write!(text, ", one of {}", part.values.join(", "));
+        }
+        if part.quoted {
+            text.push_str(", copied letter by letter from a quote");
+        }
+        if part.needed {
+            text.push_str(", always given");
+        }
+    }
+    text.push_str(". Give them in `parts`, leave out one that was not said, and leave `value` empty.");
+    text
+}
+
+fn schema(ids: &[&str], parts: &BTreeSet<&str>) -> Value {
+    let mut schema = plain_schema(ids);
+    if !parts.is_empty() {
+        schema["properties"]["answers"]["items"]["properties"]["parts"] = json!({
+            "type": "array", "items": {
+                "type": "object", "additionalProperties": false, "required": ["name", "value"],
+                "properties": { "name": { "type": "string", "enum": parts }, "value": { "type": "string" } }
+            }
+        });
+    }
+    schema
+}
+
+fn plain_schema(ids: &[&str]) -> Value {
     json!({
         "type": "object", "additionalProperties": false, "required": ["answers"],
         "properties": { "answers": { "type": "array", "items": {
@@ -133,7 +174,15 @@ pub struct Answers {
 pub struct OneAnswer {
     pub question: String,
     pub value: String,
+    #[serde(default)]
+    pub parts: Vec<OnePart>,
     pub quotes: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OnePart {
+    pub name: String,
+    pub value: String,
 }
 
 /// The answers in a reply. A reply that is cut or of another form is a failed reading, never "nothing was said".

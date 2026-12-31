@@ -24,8 +24,11 @@ impl Module for Conflicts {
     fn install(&self, setup: &Setup<'_>, registry: &mut Registry) -> Result<()> {
         let pack = Pack::load(&setup.config.root, &setup.config.packs)?;
         // A topic with several answers cannot disagree with itself.
-        let single =
-            pack.questions.iter().filter(|question| !question.many).map(|question| question.id.as_str());
+        let single = pack
+            .questions
+            .iter()
+            .filter(|question| !question.many && question.parts.is_empty())
+            .map(|question| question.id.as_str());
         let single = single.map(text).collect::<Result<Vec<_>>>()?;
         let mut all: Vec<String> =
             pack.same.iter().map(|same| places(same, setup)).collect::<Result<Vec<_>>>()?;

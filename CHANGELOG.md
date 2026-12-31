@@ -5,6 +5,8 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **An answer can have parts** (`[questions.parts]` in a pack): what, who, by when; an amount, and per what. Each is checked by itself, and one
+  that is `quoted` must stand in the quote just so. Packs without them are asked as before, and nothing is read again.
 - **DocuSign** can be read: each envelope with who signs, how far it is, and the text of its papers.
 - **A recipe can sign in** (`sign_in`: a token for a client's secret, or for a paper signed with a private key), ask for more about each of a list
   in an item (`more.each`), and turn a file into text (`more.file`). A source can ask a recipe's list for less (`query`).

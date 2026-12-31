@@ -89,7 +89,9 @@ impl Bench {
     pub fn with_files(config: &str, files: &[(&str, &str)]) -> Self {
         let folder = tempfile::tempdir().unwrap();
         for (name, text) in files {
-            fs::write(folder.path().join(name), text).unwrap();
+            let path = folder.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
         }
         for name in ["calls", "board"] {
             fs::create_dir(folder.path().join(name)).unwrap();

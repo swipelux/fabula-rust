@@ -1,5 +1,6 @@
 //! Packs: a company's questions, page outlines, stages and measures, as text files. No code, so anyone can write one.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use fabula_core::{Error, Result};
@@ -57,6 +58,28 @@ pub struct Question {
     /// Only texts of these channels. Without it, every conversation.
     #[serde(default)]
     pub channels: Vec<String>,
+    /// The parts of an answer that is more than one word or sentence: what, who, by when. Not told apart from none in what was read before
+    /// there were parts, so that nothing is read again for it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parts: BTreeMap<String, Part>,
+}
+
+/// One part of an answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    /// What belongs in it.
+    #[serde(default)]
+    pub about: String,
+    /// The only words there are for it. Without it, a short text.
+    #[serde(default)]
+    pub values: Vec<String>,
+    /// Without it the answer is none.
+    #[serde(default)]
+    pub needed: bool,
+    /// It must stand in the quote just so: a price, a name.
+    #[serde(default)]
+    pub quoted: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,8 +304,14 @@ fn parse(name: &str, text: &str) -> Result<Pack> {
     let questions = pack.questions.iter().map(|one| &one.id);
     let others = pack.stages.iter().map(|one| &one.id).chain(pack.same.iter().map(|one| &one.id));
     let measures = pack.measures.iter().map(|one| &one.id).chain(pack.views.iter().map(|one| &one.id));
-    if let Some(id) = questions.chain(others).chain(measures).find(|id| odd(id)) {
+    let parts = pack.questions.iter().flat_map(|one| one.parts.keys());
+    if let Some(id) = questions.chain(others).chain(measures).chain(parts).find(|id| odd(id)) {
         let what = format!("the id `{id}` must be small letters, digits and _");
+        return Err(Error::config(format!("pack {name}"), what));
+    }
+    if let Some(both) = pack.questions.iter().find(|one| !one.parts.is_empty() && !one.values.is_empty()) {
+        let what =
+            format!("the question `{}` has `values` and `parts`; give each part its own `values`", both.id);
         return Err(Error::config(format!("pack {name}"), what));
     }
     Ok(pack)

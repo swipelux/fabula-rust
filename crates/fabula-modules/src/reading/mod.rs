@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use fabula_core::claim::{self, Claim, ClaimKind};
 use fabula_core::document::{Stretch, Text};
-use fabula_core::evidence::{Evidence, locate};
+use fabula_core::evidence::{Evidence, Quote, locate};
 use fabula_core::model::{Model, ModelError, wait_after};
 use fabula_core::rusqlite::{Connection, OptionalExtension, Transaction, params};
 use fabula_core::steps::{Lane, OnChange};
@@ -16,9 +16,10 @@ use fabula_core::{
     identity,
 };
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::pack::{Pack, Question};
-use prompt::{About, Answers};
+use prompt::{About, Answers, OneAnswer, OnePart};
 
 const BY: &str = "reading";
 /// Raise it when code reads an answer in another way.
@@ -163,7 +164,7 @@ impl Read {
             let Some(question) = self.questions.iter().find(|question| question.id == answer.question) else {
                 continue;
             };
-            match prove(question, text, &answer.value, &answer.quotes) {
+            match prove(question, text, answer) {
                 Ok((value, quotes)) => {
                     let side = quotes[0].side.clone();
                     let evidence = quotes.into_iter().map(|quote| Evidence {
@@ -175,7 +176,7 @@ impl Read {
                         kind: ClaimKind::Said,
                         topic: question.id.clone(),
                         entity: subject.map(ToOwned::to_owned),
-                        value: value.into(),
+                        value,
                         side: Some(side),
                         at: at.map(ToOwned::to_owned),
                         by: BY.into(),
@@ -197,23 +198,12 @@ struct Kept {
 
 /// Holds an answer against its question and its text. Every quote must stand there; one that does not makes the answer
 /// worthless, as nobody can say which part of it rests on what.
-fn prove(
-    question: &Question,
-    text: &Text,
-    value: &str,
-    quotes: &[String],
-) -> Result<(String, Vec<fabula_core::evidence::Quote>), String> {
-    let value = value.trim();
-    if value.is_empty() {
-        return Err("the answer is empty".into());
-    }
-    if !question.values.is_empty() && !question.values.iter().any(|allowed| allowed == value) {
-        return Err("the answer is none of the question's values".into());
-    }
-    if quotes.is_empty() {
+fn prove(question: &Question, text: &Text, answer: &OneAnswer) -> Result<(Value, Vec<Quote>), String> {
+    let value = question.parts.is_empty().then(|| whole(question, &answer.value)).transpose()?;
+    if answer.quotes.is_empty() {
         return Err("the answer has no quote".into());
     }
-    let found: Result<Vec<_>, _> = quotes.iter().map(|quote| locate(text, quote)).collect();
+    let found: Result<Vec<_>, _> = answer.quotes.iter().map(|quote| locate(text, quote)).collect();
     let found = found.map_err(|why| why.why().to_owned())?;
     // Words of an unknown speaker may be theirs; words of the other side are not.
     let wrong = question
@@ -222,7 +212,43 @@ fn prove(
     if wrong {
         return Err("the quote is the other side's".into());
     }
-    Ok((value.to_owned(), found))
+    let value = value.map_or_else(|| in_parts(question, &answer.parts, &found), Ok)?;
+    Ok((value, found))
+}
+
+fn whole(question: &Question, value: &str) -> Result<Value, String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err("the answer is empty".into());
+    }
+    if !question.values.is_empty() && !question.values.iter().any(|allowed| allowed == value) {
+        return Err("the answer is none of the question's values".into());
+    }
+    Ok(value.into())
+}
+
+/// An answer of several parts. One part that cannot be so makes the whole of it doubtful.
+fn in_parts(question: &Question, told: &[OnePart], quotes: &[Quote]) -> Result<Value, String> {
+    let mut value = serde_json::Map::new();
+    let plain = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let quotes: Vec<String> = quotes.iter().map(|quote| plain(&quote.words)).collect();
+    for (name, part) in &question.parts {
+        let mut given = told.iter().filter(|one| one.name == *name).map(|one| one.value.trim());
+        let Some(given) = given.find(|one| !one.is_empty()) else {
+            if part.needed {
+                return Err(format!("the answer lacks `{name}`"));
+            }
+            continue;
+        };
+        if !part.values.is_empty() && !part.values.iter().any(|allowed| allowed == given) {
+            return Err(format!("`{name}` is none of its values"));
+        }
+        if part.quoted && !quotes.iter().any(|quote| quote.contains(&plain(given))) {
+            return Err(format!("`{name}` does not stand in the quote"));
+        }
+        value.insert(name.clone(), given.into());
+    }
+    if value.is_empty() { Err("the answer is empty".into()) } else { Ok(value.into()) }
 }
 
 /// Whether anyone but us wrote in it. A speaker nobody knows counts: they may be from outside.
