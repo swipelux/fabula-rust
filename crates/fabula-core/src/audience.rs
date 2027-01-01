@@ -39,7 +39,10 @@ pub(crate) fn sync(tx: &Transaction<'_>, config: &Config, clock: &Clock) -> Resu
     let rules = mark(config);
     let same = store::get(tx, "visibility")?.as_deref() == Some(rules);
     store::set(tx, "visibility", rules)?;
-    let unsettled = format!("select id from item where why in ('{NOT_LABELLED}', '{OLDER}')");
+    // What waits for labels is decided when they are ready. Until then every start, and so every question on the command line, would go through all of it.
+    let ready = store::get(tx, LABELS_READY)?.as_deref() == Some("yes");
+    let unsettled = if ready { format!("'{NOT_LABELLED}', '{OLDER}'") } else { format!("'{OLDER}'") };
+    let unsettled = format!("select id from item where why in ({unsettled})");
     decide_each(tx, config, clock, if same { &unsettled } else { "select id from item" })
 }
 
