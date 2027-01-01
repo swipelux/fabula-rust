@@ -57,6 +57,7 @@ conflicts = true
 snapshot = { audiences = ['owners'] }
 labels = { list = { client = ['domain:fund.test'] } }
 glossary = { gaps = 'owners' }
+joins = { who = 'owners' }
 ";
 
 fn world(hidden: bool) -> Bench {
@@ -121,6 +122,10 @@ fn world(hidden: bool) -> Bench {
         )
         .unwrap();
     bench.run("ann", "terms", json!({ "words": "merger" })).unwrap();
+    let wanted = bench.rows("ann", "select id from claims where topic = 'wants'")[0]["id"].clone();
+    bench.run("ann", "is_right", json!({ "id": wanted, "right": false, "why": "not Acme" })).unwrap();
+    let people = bench.rows("ann", "select id from entities where kind = 'person' order by id limit 2");
+    bench.run("ann", "same", json!({ "a": people[0]["id"], "b": people[1]["id"], "same": false })).unwrap();
     bench.brain.work(&Stop::default()).unwrap();
     for name in ["pages", "snapshot"] {
         let job = bench.brain.registry.jobs.iter().find(|job| job.name() == name).unwrap().clone();

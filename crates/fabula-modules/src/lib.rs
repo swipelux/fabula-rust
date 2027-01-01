@@ -13,6 +13,7 @@ mod command;
 mod conflicts;
 pub mod files;
 mod glossary;
+mod joins;
 mod labels;
 mod lookup;
 mod meetings;
@@ -47,6 +48,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(meetings::Meetings),
         Box::new(waiting::Waiting),
         Box::new(statements::Statements),
+        Box::new(joins::Joins),
         Box::new(tasks::Tasks),
         Box::new(sorting::Sorting),
         Box::new(reading::Reading),

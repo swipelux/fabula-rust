@@ -304,14 +304,7 @@ pub fn one_or_two(brain: &Brain, a: &str, b: &str, who: Option<&str>, one: bool)
     };
     let (a, b) = (record(a)?, record(b)?);
     let (config, clock) = (&brain.config, &brain.store.clock);
-    brain.store.write(|tx| {
-        if one {
-            let link = identity::Link { rule: "said so", by: &who.name, item: None };
-            identity::join(tx, config, clock, &a, &b, &link).map(|_| ())
-        } else {
-            identity::part(tx, config, clock, &a, &b, &who.name)
-        }
-    })?;
+    brain.store.write(|tx| identity::say(tx, config, clock, (&a, &b), Some(one), &who.name))?;
     println!("{a} and {b} are {}.", if one { "one" } else { "two" });
     Ok(true)
 }

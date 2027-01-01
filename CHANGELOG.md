@@ -5,6 +5,10 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **A person's word on what was read** (the tool `is_right`, and "Is this right?" on the page): a wrong claim is gone for everyone, also when the text is
+  read again, and can be had back. The view `wrong_claims` holds them, with why.
+- **Joins that can be seen and undone** (`[modules.joins]`, off by default): which records are held to be one company and why, which may be, and the tool
+  `same` for a person's word on it. On the page too.
 - **The page opens with the account one has at work** (`[server.sign_in]`, OpenID Connect): nobody needs a key for it then. Agents and programs still do.
 - **Questions, wherever they are asked:** a person says once how they want to be answered (the tool `prefer`), and it holds for them alone. With
   `[modules.ask.web]` a question may be answered from public pages too; the program lets out only words of the question and of the web itself.

@@ -50,7 +50,11 @@ days = 30                               # how long it stays open in a browser
 - Tried against a stand-in, not yet against a live one.
 
 - Tried in Chrome, on each change, and once in Safari's engine. Not yet in Firefox.
-- The page only reads. It has no button that changes, tells or sends anything.
+- **"Is this right?"** stands under the words that a claim rests on. Who says no takes it out for everyone, also when the text is read again; who says yes
+  is named beside it. Either can be undone.
+- **What may be the same company** stands on its page, and what was taken for one, with why. Only those see it whom `[modules.joins] who = "owners"` names. A
+  word there stands over what Fabula works out, and "Undo" puts it back as it was.
+- Nothing else on the page changes, tells or sends anything.
 - `[modules] web = false` turns it off. MCP, HTTP and the command line go on.
 
 ## Questions in Slack

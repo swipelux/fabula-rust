@@ -66,6 +66,7 @@ pub fn write(tx: &Transaction<'_>, clock: &Clock, claim: &Claim) -> Result<Strin
             clock.stamp()
         ],
     )?;
+    tx.execute(AS_TOLD, [&id])?;
     match claim.kind {
         ClaimKind::Said => evidence::rest_model_words_on(tx, &id, &claim.evidence)?,
         ClaimKind::Happened | ClaimKind::Decided => evidence::rest_on(tx, &id, &claim.evidence)?,
@@ -97,6 +98,34 @@ pub fn withdraw(tx: &Transaction<'_>, id: &str, why: &str) -> Result<bool> {
         "update claim set state = 'withdrawn', why = ?2 where id = ?1 and state = 'current'",
         [id, why],
     )? > 0)
+}
+
+/// What a person said to be wrong stays out of sight.
+const AS_TOLD: &str = "update claim set state = 'withdrawn', why = (select w.by || coalesce(': ' || w.why, '') from claim_word w where w.claim_id = claim.id)
+     where id = ?1 and exists (select 1 from claim_word w where w.claim_id = claim.id and w.holds = 0)";
+
+/// Keeps a person's word on whether a claim is right, or takes it back when there is none. A wrong one shows to nobody from now on.
+pub fn judge(
+    tx: &Transaction<'_>,
+    clock: &Clock,
+    id: &str,
+    holds: Option<bool>,
+    (by, why): (&str, Option<&str>),
+) -> Result<()> {
+    tx.execute(
+        "update claim set state = 'current', why = null
+         where id = ?1 and state = 'withdrawn' and exists (select 1 from claim_word w where w.claim_id = claim.id and w.holds = 0)",
+        [id],
+    )?;
+    tx.execute("delete from claim_word where claim_id = ?1", [id])?;
+    if let Some(holds) = holds {
+        tx.execute(
+            "insert into claim_word (claim_id, holds, why, by, at) values (?1, ?2, ?3, ?4, ?5)",
+            params![id, holds, why, by, clock.stamp()],
+        )?;
+        tx.execute(AS_TOLD, [id])?;
+    }
+    Ok(())
 }
 
 /// Who made a claim.

@@ -137,22 +137,22 @@ impl World {
             "chat:owl",
             "forum:vreed",
         ];
-        let how = chance.of(&[0, 1, 2, 2, 3]);
+        let how = chance.of(&[0, 1, 2, 2, 3, 4]);
         // Labels mostly go on people: companies get theirs from the CRM.
-        let from = if how > 1 { chance.below(6) } else { 0 };
+        let from = if how == 2 || how == 3 { chance.below(6) } else { 0 };
         let (a, b) = (chance.of(&written[from..]), chance.of(&written));
         let (store, config, clock) = (&self.bench.brain.store, &self.bench.brain.config, &self.bench.clock);
         let id = |written: &str| store.read(|db| identity::by_written_key(db, written)).unwrap();
         let (Some(one), Some(other)) = (id(a), id(b)) else { return "nothing".into() };
-        let link = identity::Link { rule: "said so", by: "ann", item: None };
         // What is refused changes nothing.
         let _ = store.write(|tx| match how {
-            0 => identity::join(tx, config, clock, &one, &other, &link).map(|_| ()),
-            1 if one != other => identity::part(tx, config, clock, &one, &other, "ann"),
+            0 => identity::say(tx, config, clock, (&one, &other), Some(true), "ann"),
+            1 => identity::say(tx, config, clock, (&one, &other), Some(false), "ann"),
+            4 => identity::say(tx, config, clock, (&one, &other), None, "ann"),
             2 => identity::label(tx, config, clock, &one, "investor", ("ann", None)),
             _ => identity::unlabel(tx, config, clock, &one, "investor", "ann"),
         });
-        format!("ann: {} {a} {b}", ["join", "part", "label", "unlabel"][how])
+        format!("ann: {} {a} {b}", ["join", "part", "label", "unlabel", "unsay"][how])
     }
 
     /// Ann tells something of a company, an item or a task, or adds a task about one.

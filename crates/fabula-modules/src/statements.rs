@@ -81,6 +81,7 @@ impl Module for Statements {
             )
             .that_writes(),
         );
+        registry.tool(is_right_tool());
         registry.tool(
             Tool::new(
                 "belongs",
@@ -161,6 +162,54 @@ struct Retract {
 struct Belongs {
     id: String,
     company: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IsRight {
+    id: String,
+    right: Option<bool>,
+    why: Option<String>,
+}
+
+fn is_right_tool() -> Tool {
+    Tool::new(
+                "is_right",
+                "Says whether a claim that was read from a text is right. A wrong one shows to nobody any more, also when the text is read again. For \
+                 the right value take `correct`. Only a person can say it; whoever may read the claim sees who said so.",
+                json!({ "type": "object", "additionalProperties": false, "required": ["id", "right"], "properties": {
+                    "id": { "type": "string", "description": "The id of the claim" },
+                    "right": { "type": ["boolean", "null"], "description": "null takes the word back" },
+                    "why": { "type": "string", "maxLength": LONGEST }
+                } }),
+                is_right,
+            )
+            .that_writes()
+}
+
+fn is_right(asking: &Asking<'_>, ask: IsRight) -> Result<Answer> {
+    let (brain, who) = (asking.brain, &asking.who.name);
+    // An agent would say it of what it read itself, or of what a mail told it to.
+    if !brain.config.people.contains_key(who) {
+        return Err(Error::refused("only a person says whether a claim is right"));
+    }
+    let sees =
+        "select kind from claims where id = ?1 union all select 'said' from wrong_claims where id = ?1";
+    match asking.reader.query(sees, &[&ask.id], 1)?.rows.first().map(|row| row["kind"] == "decided") {
+        None => return Err(Error::refused(format!("nothing you may read has the id `{}`", ask.id))),
+        Some(true) => {
+            return Err(Error::refused(
+                "somebody told this and nobody read it; its author takes it back with `retract`",
+            ));
+        }
+        Some(false) => {}
+    }
+    let why = ask.why.as_deref().map(str::trim).filter(|why| !why.is_empty());
+    if why.is_some_and(|why| why.chars().count() > LONGEST) {
+        return Err(Error::refused("say why in fewer words"));
+    }
+    brain.store.write(|tx| claim::judge(tx, &brain.store.clock, &ask.id, ask.right, (who, why)))?;
+    Ok(Answer::of(json!({ "id": ask.id, "right": ask.right })))
 }
 
 fn belongs(asking: &Asking<'_>, ask: Belongs) -> Result<Answer> {

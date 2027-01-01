@@ -490,7 +490,7 @@ function namesOf(list, what = "without a name") {
 
 const KNOWN = new Set([
   "id", "kind", "name", "labels", "names", "people", "organisations", "claims", "latest_items", "coming_up", "records", "items", "last_at",
-  "sections", "written_at", "newer", "stage", "conflicts", "latest_items_held",
+  "sections", "written_at", "newer", "stage", "conflicts", "latest_items_held", "links",
 ]);
 /** Keys a person can use: where they are on the web. The others are ids of other systems. */
 const PLACES = { domain: (value) => `https://${value}`, github: (value) => `https://github.com/${value}` };
@@ -515,7 +515,7 @@ async function entity(id, signal) {
   const written = here.tools.has("page");
   const { result } = await tool(written ? "page" : "open", written ? { entity: id } : { id }, signal);
   const { name, labels, names, people, organisations, claims, latest_items: latest, coming_up: coming, records } = result;
-  const { sections = [], stage, conflicts, newer } = result;
+  const { sections = [], stage, conflicts, newer, links } = result;
   const places = names.filter((one) => PLACES[one.kind]).map((one) => outside(PLACES[one.kind](one.value), one.value));
   const aliases = names.filter((one) => one.kind === "name" && one.value !== name).map((one) => one.value);
   const others = Object.entries(result).filter(([word]) => !KNOWN.has(word));
@@ -544,6 +544,7 @@ async function entity(id, signal) {
     latest.length > 0 && part("Latest", newest(id, latest, result.latest_items_held, signal)),
     people.length > 0 && part("People", el("p", {}, namesOf(people))),
     kept.length > 0 && part("Records", itemRows(kept)),
+    links && twins(links),
     !latest.length && !coming.length && !records.length && el("p", { class: "dim" }, "Nothing else is held of it."));
 }
 
@@ -584,11 +585,75 @@ function topicOf(topic, claims, signal) {
   return el("div", { class: "topic" }, el("h3", {}, called(topic)), el("div", {}, claims.slice(0, FEW).map(fold), more));
 }
 
-const behindIt = ({ evidence, by }) => [
-  evidence.map((one) => el("blockquote", {}, el("q", {}, one.quote), " ",
+const behindIt = (claim) => [
+  claim.evidence.map((one) => el("blockquote", {}, el("q", {}, one.quote), " ",
     inside(atWords(one.item_id, one.quote), one.title || "Without a title"), " ", small(one.channel, day(one.at)))),
-  !evidence.length && by && el("p", { class: "dim" }, `Told by ${by}`),
+  !claim.evidence.length && claim.by && el("p", { class: "dim" }, `Told by ${claim.by}`),
+  claim.kind === "said" && here.tools.has("is_right") && isRight(claim),
 ];
+
+/** Asks whoever reads the words whether what was made of them is right. What they say can be taken back as long as the page is open. */
+function isRight({ id, right_by: by }) {
+  const place = el("div", { class: "ask" });
+  const say = (right, why) => tool("is_right", { id, right, ...(why && { why }) });
+  const asks = () => place.replaceChildren(
+    el("span", { class: "dim" }, by ? `${by === here.you ? "You" : by} said this is right.` : "Is this right?"),
+    !by && waiting("Yes", async () => {
+      await say(true);
+      kept("Kept as right.");
+    }),
+    waiting("No", async () => wrong()));
+  const wrong = () => {
+    const why = el("input", { type: "text", placeholder: "What is wrong? You may leave it empty", "aria-label": "What is wrong", maxlength: "500" });
+    place.replaceChildren(why, waiting("Take it out", async () => {
+      await say(false, why.value.trim());
+      kept("Taken out for everyone. It stays out when the text is read again.");
+    }));
+    why.focus();
+  };
+  const kept = (words) => place.replaceChildren(el("span", { class: "dim" }, words), waiting("Undo", async () => {
+    await say(null);
+    by = null;
+    asks();
+  }));
+  asks();
+  return place;
+}
+
+/** What may be the same company or person, and why it was taken for one where it was. It comes to those alone who may say so. */
+function twins(links) {
+  const maybe = links.filter((one) => one.state === "proposed");
+  const held = links.filter((one) => one.state !== "proposed");
+  return [
+    maybe.length > 0 && part("May be the same", some(maybe.map((one) => twin(one, [["The same", true], ["Not the same", false]])))),
+    held.length > 0 && el("details", { class: "quoted" }, el("summary", {}, "Taken together or apart"),
+      some(held.map((one) => twin(one, one.by === "fabula" ? [["These are two", false]] : [["Undo", null]])))),
+  ];
+}
+
+const some = (rows) => {
+  const rest = rows.slice(FEW);
+  const list = el("ul", { class: "rows" }, rows.slice(0, FEW));
+  const more = rest.length > 0 && el("button", { type: "button", class: "plain", on: () => { list.append(...rest); more.remove(); } }, `${rest.length} more`);
+  return [list, more];
+};
+
+function twin(one, choices) {
+  const does = el("span", { class: "ask end" });
+  const say = (same) => tool("same", { a: one.record, b: one.other_record, same });
+  const offers = (list) => does.replaceChildren(...list.map(([words, same]) => waiting(words, async () => {
+    await say(same);
+    if (same === null) does.replaceChildren(el("span", { class: "dim" }, "As it was before. Load the page again to see it."));
+    else does.replaceChildren(el("span", { class: "dim" }, same ? "Now one." : "Kept apart."), waiting("Undo", async () => {
+      await say(null);
+      offers(choices);
+    }));
+  })));
+  offers(choices);
+  const why = one.by === "fabula" ? called(one.because) : `${one.by === here.you ? "You" : one.by} said ${one.state === "joined" ? "they are one" : "they are two"}`;
+  const other = one.state === "joined" ? `${one.name} and ${one.other_name}` : inside(toOpen(one.other_entity_id), one.other_name);
+  return el("li", {}, el("span", {}, other), does, el("p", { class: "dim more" }, why));
+}
 
 function claim(result, notes) {
   return headed(told(result),
