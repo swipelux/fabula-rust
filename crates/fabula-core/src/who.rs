@@ -1,5 +1,6 @@
 //! Who is asking, and what they may read.
 
+use jiff::SignedDuration;
 use rusqlite::{Connection, OptionalExtension, Transaction};
 
 use crate::{Clock, Config, Error, Result, id};
@@ -102,6 +103,27 @@ pub fn make_key(tx: &Transaction<'_>, clock: &Clock, who: &Who) -> Result<String
     Ok(key)
 }
 
+/// What a browser in which somebody signed in begins its key with. No program sends one, so it opens nothing but the page.
+pub const SIGNED_IN: &str = "ses_";
+
+/// Makes a key for the browser in which someone signed in. It ends by itself after these days, and with all keys of theirs.
+pub fn make_session(tx: &Transaction<'_>, clock: &Clock, who: &Who, days: u32) -> Result<String> {
+    tx.execute("delete from access_key where ends_at <= ?1", [clock.stamp()])?;
+    let secret: String = tx.query_row("select lower(hex(randomblob(32)))", [], |row| row.get(0))?;
+    let key = format!("{SIGNED_IN}{secret}");
+    let ends = clock.stamp_in(SignedDuration::from_hours(i64::from(days) * 24));
+    tx.execute(
+        "insert into access_key (hash, who, made_at, holder, ends_at) values (?1, ?2, ?3, ?4, ?5)",
+        (id::hash_bytes(key.as_bytes()), &who.name, clock.stamp(), who.holder(), ends),
+    )?;
+    Ok(key)
+}
+
+/// Ends this one key.
+pub fn end_key(tx: &Transaction<'_>, key: &str) -> Result<usize> {
+    Ok(tx.execute("delete from access_key where hash = ?1", [id::hash_bytes(key.as_bytes())])?)
+}
+
 /// Whose keys there are, and when each was made. What a key is, only its hash is kept of.
 pub fn keys(connection: &Connection) -> Result<Vec<(String, String)>> {
     let mut statement = connection.prepare("select who, made_at from access_key order by who, made_at")?;
@@ -119,13 +141,15 @@ pub fn revoke_all_keys(connection: &Connection) -> Result<usize> {
     Ok(connection.execute("delete from access_key", [])?)
 }
 
-/// Whose key this is. None for a key nobody holds, of someone no longer in the config, or made for another than the name is of now.
-pub fn by_key(connection: &Connection, config: &Config, key: &str) -> Result<Option<Who>> {
+/// Whose key this is. None for a key nobody holds or that has ended, of someone no longer in the config, or made for another than the name is of now.
+pub fn by_key(connection: &Connection, config: &Config, clock: &Clock, key: &str) -> Result<Option<Who>> {
     let hash = id::hash_bytes(key.as_bytes());
     let found: Option<(String, Option<String>)> = connection
-        .query_row("select who, holder from access_key where hash = ?1", [hash], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
+        .query_row(
+            "select who, holder from access_key where hash = ?1 and (ends_at is null or ends_at > ?2)",
+            [hash, clock.stamp()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
         .optional()?;
     let Some((name, holder)) = found else { return Ok(None) };
     Ok(Who::named(config, &name).ok().filter(|who| holder == Some(who.holder())))

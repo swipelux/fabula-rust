@@ -3,6 +3,7 @@
 
 mod http;
 mod mcp;
+mod sign_in;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -26,6 +27,7 @@ struct Desk {
     places: Arc<Semaphore>,
     /// The places of each who asked. There are as many as people and agents in the config.
     theirs: Arc<Mutex<HashMap<String, Arc<Semaphore>>>>,
+    sign_in: sign_in::Shared,
 }
 
 /// Why a call has no answer.
@@ -47,7 +49,12 @@ impl NoAnswer {
 
 impl Desk {
     fn new(brain: Arc<Brain>) -> Self {
-        Self { brain, places: Arc::new(Semaphore::new(AT_ONCE)), theirs: Arc::default() }
+        Self {
+            brain,
+            places: Arc::new(Semaphore::new(AT_ONCE)),
+            theirs: Arc::default(),
+            sign_in: Arc::default(),
+        }
     }
 
     fn places_of(&self, who: &str) -> Arc<Semaphore> {

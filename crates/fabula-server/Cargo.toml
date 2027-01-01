@@ -10,15 +10,20 @@ publish.workspace = true
 
 [dependencies]
 fabula-core.workspace = true
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }
+base64 = "0.23"
+serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync"] }
 tokio-util = "0.7"
 tracing.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 fabula-modules.workspace = true
+fabula-testkit.workspace = true
 tempfile.workspace = true
 ureq.workspace = true
 

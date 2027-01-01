@@ -2,9 +2,13 @@
 #![allow(clippy::unwrap_used, reason = "a test that cannot go on should stop there")]
 
 use std::fs;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use fabula_core::{Brain, Clock, Config, Stop, Who, make_key};
+use base64::Engine;
+use base64::prelude::BASE64_URL_SAFE_NO_PAD;
+
+use fabula_core::{Brain, Clock, Config, Stop, Who, make_key, revoke_keys};
+use fabula_testkit::{FakeApi, Told};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
@@ -31,6 +35,7 @@ struct Served {
     url: String,
     ann: String,
     ben: String,
+    brain: Arc<Brain>,
     _stop: oneshot::Sender<()>,
     runtime: Option<tokio::runtime::Runtime>,
     _folder: tempfile::TempDir,
@@ -57,6 +62,7 @@ fn serve_with(more: &str) -> Served {
         fs::create_dir_all(folder.path().join(place).parent().unwrap()).unwrap();
         fs::write(folder.path().join(place), text).unwrap();
     }
+    fs::write(folder.path().join("hush"), "hush").unwrap();
     let config = Config::parse(&format!("{CONFIG}{more}"), folder.path()).unwrap();
     let brain = Arc::new(Brain::open(config, &fabula_modules::all(), Clock::default()).unwrap());
     for source in ["open", "board"] {
@@ -72,10 +78,10 @@ fn serve_with(more: &str) -> Served {
     let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let (stop, stopped) = oneshot::channel();
-    runtime.spawn(fabula_server::serve(brain, listener, async {
+    runtime.spawn(fabula_server::serve(brain.clone(), listener, async {
         let _ = stopped.await;
     }));
-    Served { url, ann, ben, _stop: stop, runtime: Some(runtime), _folder: folder }
+    Served { url, ann, ben, brain, _stop: stop, runtime: Some(runtime), _folder: folder }
 }
 
 fn post(url: &str, key: Option<&str>, headers: &[(&str, &str)], body: &Value) -> (u16, String) {
@@ -259,4 +265,180 @@ fn who_asks_for_too_much_waits_alone() {
         assert_eq!(status, 200);
         assert!(began.elapsed().as_secs() < 3, "{:?}", began.elapsed());
     });
+}
+
+/// Whoever says who somebody is. `says` is put into what they say, over what would be right.
+fn accounts(says: Value) -> FakeApi {
+    let nonce: Arc<Mutex<String>> = Arc::default();
+    FakeApi::start(move |asked| {
+        let here = format!("http://{}", asked.header("host").unwrap());
+        Told::json(&match asked.path.as_str() {
+            "/.well-known/openid-configuration" => {
+                json!({ "authorization_endpoint": format!("{here}/auth"), "token_endpoint": format!("{here}/token") })
+            }
+            "/auth" => {
+                *nonce.lock().unwrap() = asked.param("nonce").unwrap().to_owned();
+                json!({})
+            }
+            _ => {
+                assert!(
+                    asked.body.contains("code=yes") && asked.body.contains("client_secret=hush"),
+                    "{}",
+                    asked.body
+                );
+                assert!(asked.body.contains("code_verifier="));
+                let mut told = json!({ "iss": here, "aud": "fabula", "exp": 4_000_000_000_u32, "nonce": *nonce.lock().unwrap(),
+                                       "email": "Ben@acme.test", "email_verified": true });
+                told.as_object_mut().unwrap().extend(says.as_object().unwrap().clone());
+                let part = |value: &Value| BASE64_URL_SAFE_NO_PAD.encode(value.to_string());
+                json!({ "id_token": format!("{}.{}.seal", part(&json!({})), part(&told)) })
+            }
+        })
+    })
+}
+
+struct Browser {
+    agent: ureq::Agent,
+    cookies: Vec<String>,
+}
+
+impl Browser {
+    fn new() -> Self {
+        let agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into();
+        Self { agent, cookies: Vec::new() }
+    }
+
+    /// Where it is sent on to, and the status.
+    fn get(&mut self, url: &str) -> (u16, String) {
+        let answer = self.agent.get(url).header("cookie", self.cookies.join("; ")).call().unwrap();
+        for set in answer.headers().get_all("set-cookie") {
+            let pair = set.to_str().unwrap().split(';').next().unwrap();
+            let name = pair.split('=').next().unwrap();
+            self.cookies.retain(|held| !held.starts_with(&format!("{name}=")));
+            self.cookies.push(pair.to_owned());
+            assert!(set.to_str().unwrap().contains("HttpOnly"));
+        }
+        let to = answer.headers().get("location").map_or("", |to| to.to_str().unwrap());
+        (answer.status().as_u16(), to.to_owned())
+    }
+
+    fn lunches(&self, url: &str, headers: &[(&str, &str)]) -> u16 {
+        let mut call =
+            self.agent.post(format!("{url}/tools/query")).header("cookie", self.cookies.join("; "));
+        for (name, value) in headers {
+            call = call.header(*name, *value);
+        }
+        call.send_json(json!({ "sql": "select title from items" })).unwrap().status().as_u16()
+    }
+
+    /// Signs in, and says with what word it comes back.
+    fn signs_in(&mut self, url: &str) -> String {
+        let (status, there) = self.get(&format!("{url}/sign-in"));
+        assert_eq!(status, 303, "{there}");
+        self.get(&there);
+        let state = there.split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
+        self.get(&format!("{url}/signed-in?code=yes&state={state}")).1
+    }
+}
+
+fn signing_in(accounts: &FakeApi) -> Served {
+    serve_with(&format!(
+        "[agents.bot]\n[server.sign_in]\nissuer = '{}'\nclient_id = 'fabula'\nclient_secret = 'file:hush'\naddress = 'http://127.0.0.1:1'\n",
+        accounts.url
+    ))
+}
+
+const FROM_PAGE: &[(&str, &str)] = &[("x-fabula", "page")];
+
+#[test]
+fn whoever_signs_in_with_their_account_reads_what_they_may_until_they_sign_out() {
+    let accounts = accounts(json!({}));
+    let served = signing_in(&accounts);
+    let mut browser = Browser::new();
+    assert_eq!(browser.signs_in(&served.url), "/?signed=in");
+    let key = browser.cookies.iter().find_map(|held| held.strip_prefix("fabula=")).unwrap().to_owned();
+    assert_eq!(browser.lunches(&served.url, FROM_PAGE), 200);
+    assert_eq!(browser.lunches(&served.url, &[]), 401, "a page of another site cannot send that header");
+    let bearer = format!("Bearer {key}");
+    assert_eq!(
+        Browser::new().lunches(&served.url, &[("authorization", &bearer)]),
+        401,
+        "it opens nothing but the page"
+    );
+    let (status, text) = post(
+        &format!("{}/tools/query", served.url),
+        Some(&served.ben),
+        &[],
+        &json!({ "sql": "select title from items" }),
+    );
+    assert!(status == 200 && !text.contains("Sale"), "{text}");
+    let out =
+        browser.agent.post(format!("{}/sign-out", served.url)).header("cookie", browser.cookies.join("; "));
+    out.header("x-fabula", "page").send_empty().unwrap();
+    assert_eq!(browser.lunches(&served.url, FROM_PAGE), 401, "the key itself has ended, not only its cookie");
+
+    browser.signs_in(&served.url);
+    assert_eq!(browser.lunches(&served.url, FROM_PAGE), 200);
+    served.brain.store.write(|tx| revoke_keys(tx, "ben")).unwrap();
+    assert_eq!(browser.lunches(&served.url, FROM_PAGE), 401, "what takes back a key takes this back too");
+    browser.signs_in(&served.url);
+    served
+        .brain
+        .store
+        .write(|tx| {
+            Ok(tx.execute(
+                "update access_key set ends_at = '2020-01-01T00:00:00Z' where ends_at is not null",
+                [],
+            )?)
+        })
+        .unwrap();
+    assert_eq!(browser.lunches(&served.url, FROM_PAGE), 401, "it ends by itself");
+}
+
+#[test]
+fn an_account_that_is_not_surely_that_of_one_of_ours_opens_nothing() {
+    for (says, word) in [
+        (json!({ "email": "eve@acme.test" }), "unknown"),
+        (json!({ "email_verified": false }), "failed"),
+        (json!({ "email_verified": null }), "failed"),
+        (json!({ "aud": "another" }), "failed"),
+        (json!({ "aud": ["fabula", "another"] }), "failed"),
+        (json!({ "iss": "https://another.test" }), "failed"),
+        (json!({ "nonce": "another" }), "failed"),
+        (json!({ "exp": 1 }), "failed"),
+        (json!({ "email": null }), "failed"),
+    ] {
+        let accounts = accounts(says.clone());
+        let served = signing_in(&accounts);
+        let mut browser = Browser::new();
+        assert_eq!(browser.signs_in(&served.url), format!("/?signed={word}"), "{says}");
+        assert_eq!(browser.lunches(&served.url, FROM_PAGE), 401);
+    }
+}
+
+#[test]
+fn nobody_is_signed_in_by_an_address_that_another_browser_began() {
+    let accounts = accounts(json!({}));
+    let served = signing_in(&accounts);
+    let mut theirs = Browser::new();
+    let (_, there) = theirs.get(&format!("{}/sign-in", served.url));
+    theirs.get(&there);
+    let state = there.split("state=").nth(1).unwrap().split('&').next().unwrap();
+    let back = format!("{}/signed-in?code=yes&state={state}", served.url);
+    assert_eq!(Browser::new().get(&back).1, "/?signed=failed");
+    assert_eq!(theirs.get(&back).1, "/?signed=in");
+    theirs.cookies.push(format!("fabula-begun={state}"));
+    assert_eq!(theirs.get(&back).1, "/?signed=failed", "an address opens once");
+}
+
+#[test]
+fn without_the_setting_there_is_only_a_key() {
+    let served = serve();
+    let mut browser = Browser::new();
+    assert_eq!(browser.get(&format!("{}/sign-in", served.url)).0, 404);
+    assert_eq!(get(&format!("{}/ways", served.url)).text, r#"{"sign_in":null}"#);
+    let folder = tempfile::tempdir().unwrap();
+    let open = CONFIG.to_owned()
+        + "[server.sign_in]\nissuer = 'http://accounts.test'\nclient_id = 'a'\nclient_secret = 'env:A'\naddress = 'https://a.test'\n";
+    assert!(Config::parse(&open, folder.path()).unwrap_err().to_string().contains("https://"));
 }
