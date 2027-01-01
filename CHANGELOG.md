@@ -5,6 +5,7 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **Telegram** (adapter `telegram`): the chats that each of you gives to a bot in their own Telegram, one item a day for each.
 - **What changed on watched pages** (`changes`): the lines that came and went, in the brief and in the view `page_changes`. A page can be given a company
   (`companies` of the adapter `web`) and stands with it.
 - **A person's word on what was read** (the tool `is_right`, and "Is this right?" on the page): a wrong claim is gone for everyone, also when the text is

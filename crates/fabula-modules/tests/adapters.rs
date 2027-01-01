@@ -515,6 +515,29 @@ fn web_pages_keep_the_contract_and_only_words_count() {
 }
 
 #[test]
+fn telegram_keeps_what_it_can_of_the_contract() {
+    let api = FakeApi::start(|ask| {
+        let body: Value = serde_json::from_str(&ask.body).unwrap();
+        let said = |number: i64, text: &str| {
+            json!({ "update_id": number, "business_message": { "business_connection_id": "c", "message_id": number, "date": 1_767_441_600 + number,
+                "text": text, "from": { "id": 7 }, "chat": { "id": 7, "type": "private", "first_name": "Vic" } } })
+        };
+        Told::json(&json!({ "ok": true, "result": match ask.path.ends_with("getUpdates") {
+            true if body["offset"].as_i64().unwrap_or_default() < 2 => json!([said(1, "Hello."), said(2, "We need a lens.")]),
+            true => json!([]),
+            false => json!({ "user": { "id": 1 }, "is_enabled": true }),
+        } }))
+    });
+    let config = json!({ "accounts": ["1"], "url": api.url });
+    let found = conformance::problems(&mut || make("telegram", config.clone(), &[("token", "1:a")], &here()));
+    // Telegram gives each message once, so nothing can be listed again. Fabula then takes nothing for gone.
+    let once = ["did not say it covered everything", "a full read after the first left out"];
+    let other: Vec<&String> =
+        found.iter().filter(|problem| !once.iter().any(|one| problem.contains(one))).collect();
+    assert!(other.is_empty(), "{other:?}");
+}
+
+#[test]
 fn a_page_that_is_down_does_not_stop_the_others_and_one_that_is_gone_is_told() {
     let site = FakeApi::start(|ask| match ask.path.as_str() {
         "/a" => Told::status(403),
