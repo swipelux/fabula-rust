@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use jiff::SignedDuration;
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -161,13 +161,16 @@ pub fn wake(tx: &Transaction<'_>, clock: &Clock, step: &str, item: &str, rev: i6
     Ok(())
 }
 
+/// Why a step passed over what it says does not concern it. Who may read the item changes nothing in that.
+const NOT_FOR_IT: &str = "it has nothing to do with these";
+
 /// Sets waiting what must be done again now that an item has other readers.
 pub(crate) fn wake_for_audience(tx: &Transaction<'_>, clock: &Clock, item: &str) -> Result<()> {
     tx.prepare_cached(
         "update step_state set state = 'waiting', tries = 0, due_at = ?2 where item_id = ?1 and step <> 'parse'
-             and (state = 'skipped' or step in (select name from step where minds_audience = 1))",
+             and (state = 'skipped' and why is not ?3 or step in (select name from step where minds_audience = 1))",
     )?
-    .execute([item, &clock.stamp()])?;
+    .execute([item, &clock.stamp(), NOT_FOR_IT])?;
     Ok(())
 }
 
@@ -242,10 +245,10 @@ impl Engine<'_> {
                 for (source, kind, channel) in &there {
                     if !step.concerns(source, kind, channel) {
                         tx.execute(
-                            "update step_state set state = 'skipped', why = 'it has nothing to do with these', at = ?5
+                            "update step_state set state = 'skipped', why = ?6, at = ?5
                              where step = ?1 and state = 'waiting' and item_id in (
                                  select i.id from item i join document d on d.item_id = i.id where i.source = ?2 and d.kind = ?3 and d.channel = ?4)",
-                            params![step.name(), source, kind, channel, now],
+                            params![step.name(), source, kind, channel, now, NOT_FOR_IT],
                         )?;
                     }
                 }
@@ -579,7 +582,20 @@ impl Engine<'_> {
 
     fn wake_followers(&self, tx: &Transaction<'_>, step: &str, item: &ItemRef, made: Made) -> Result<()> {
         let is_done = "select exists (select 1 from step_state where step = ?1 and item_id = ?2 and rev = ?3 and state = 'done')";
-        for next in self.steps.iter().filter(|next| next.after() == step && next.name() != step) {
+        let mut followers =
+            self.steps.iter().filter(|next| next.after() == step && next.name() != step).peekable();
+        if followers.peek().is_none() {
+            return Ok(());
+        }
+        let about: Option<(String, String)> = tx
+            .prepare_cached("select kind, channel from document where item_id = ?1")?
+            .query_row([&item.id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        for next in followers {
+            // It would only say so, and for a model's step that takes its turn among the talks it is for.
+            if about.as_ref().is_some_and(|(kind, channel)| !next.concerns(&item.source, kind, channel)) {
+                continue;
+            }
             let stands = made == Made::Same && next.lane() == Lane::Model;
             if stands
                 && tx

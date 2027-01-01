@@ -307,6 +307,10 @@ fn live(seed: u64, steps: usize) -> Result<(), String> {
 
 #[test]
 fn who_may_read_an_item_is_what_would_be_decided_now() {
+    if let Some(seed) = std::env::var("FABULA_SEED").ok().and_then(|seed| seed.parse().ok()) {
+        live(seed, 40).unwrap_or_else(|told| panic!("{told}"));
+        return;
+    }
     let seeds = std::env::var("FABULA_SEEDS").ok().and_then(|seeds| seeds.parse().ok()).unwrap_or(24_u64);
     let failed: Vec<String> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..4)
@@ -320,4 +324,23 @@ fn who_may_read_an_item_is_what_would_be_decided_now() {
     });
     let shortest = failed.iter().min_by_key(|told| told.lines().count());
     assert!(failed.is_empty(), "{} of {seeds} failed; the shortest: {}", failed.len(), shortest.unwrap());
+}
+
+/// Found by the test above, in one of three hundred lives.
+#[test]
+fn a_task_about_a_note_and_something_private_hides_no_note() {
+    let bench = Bench::new("[modules]\ntasks = true\n");
+    bench.call("board", "secret", "Vic: We sell Acme.");
+    bench.take();
+    let told = bench.run("ann", "tell", json!({ "text": "They buy in May." })).unwrap();
+    let note = bench.run("ann", "open", json!({ "id": told["result"]["id"] })).unwrap()["result"]["evidence"]
+        [0]["item_id"]
+        .clone();
+    let secret = bench.rows("ann", "select id from items where title = 'secret'")[0]["id"].clone();
+    let task = json!({ "do": "add", "title": "Ask them", "about": [note, secret], "audience": "owners" });
+    bench.run("ann", "tasks", task).unwrap();
+    let (store, config, clock) = (&bench.brain.store, &bench.brain.config, &bench.clock);
+    store.write(|tx| audience::decide(tx, config, clock, note.as_str().unwrap())).unwrap();
+    let sees = format!("select id from items where id = '{}'", note.as_str().unwrap());
+    assert_eq!(bench.rows("ben", &sees).len(), 1);
 }

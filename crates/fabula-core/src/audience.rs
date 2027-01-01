@@ -219,6 +219,7 @@ pub(crate) fn decide_all(
 
 const NOTES_ABOUT: &str = "with thing (id) as (
          select first.item_id from evidence cited cross join evidence first on first.thing_id = cited.thing_id and first.ord = 0
+             cross join claim told on told.id = first.thing_id and told.kind = 'decided'
              where cited.item_id = ?1 and cited.ord > 0
          union select a.thing_id from entity_seen s join entity e on e.id = s.entity_id
              join entity same on same.canonical_id = e.canonical_id
@@ -233,13 +234,15 @@ pub(crate) fn notes_about(connection: &Connection, item: &str) -> Result<Vec<Str
 }
 
 /// Whether all that a note is about is open to all of an audience, and still says what it said: the items it cites, and each company
-/// and person, whom they must know of by something else.
+/// and person, whom they must know of by something else. What somebody told rests on its note first. A task may name a note first and something private
+/// beside it, which says nothing of the note.
 fn all_open(tx: &Transaction<'_>, config: &Config, note: &str, audience: i64) -> Result<bool> {
     let theirs = serde_json::to_string(&open_to_all_of(tx, config, audience)?)?;
     Ok(tx
         .prepare_cached(
             "select not exists (
                  select 1 from evidence first
+                 join claim told on told.id = first.thing_id and told.kind = 'decided'
                  join evidence other on other.thing_id = first.thing_id and other.ord > 0
                  join item i on i.id = other.item_id where first.item_id = ?1 and first.ord = 0
                      and (other.holds = 0 or i.shown = 0 or i.audience_id not in (select value from json_each(?2))))

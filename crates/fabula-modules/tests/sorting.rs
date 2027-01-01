@@ -229,4 +229,10 @@ fn a_new_step_passes_over_at_once_what_is_not_for_it() {
     sorts(&bench);
     bench.brain.work(&Stop::default()).unwrap();
     assert_eq!(titles(&bench, "ben"), ["Fund", "Terms"]);
+
+    bench.call("board", "Later", "Vic Reed: We want more.");
+    bench.take();
+    let asked = "select count(*) from step_state s join document d on d.item_id = s.item_id where s.step = 'sort' and d.title = 'Later'";
+    let asked: i64 = bench.brain.store.read(|db| Ok(db.query_row(asked, [], |row| row.get(0))?)).unwrap();
+    assert_eq!(asked, 0, "nor is one that comes later put into its queue");
 }

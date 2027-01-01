@@ -18,6 +18,7 @@ change with a minor version, and it says so here. The database always upgrades i
 - **Answers in Slack** read the files that come with a question, and go on in a thread without being named again (`follow_hours`).
 - **An address that nothing gave is taken out of an answer,** and Slack shows no page beside a link in one. Either could have carried out what a model
   had read, had a mail told it to.
+- A task about a note and about something private no longer hides the note from those who could read it.
 - **A new source or module hides nothing any more.** Where rules go by labels, all that names a company was held back at such a start until every record was
   looked at again, and its index was made anew. Now that happens only when what gives the labels has changed.
 - A step that is new, such as reading, passes over at once what is not for it. Beside many records the talks it is for came late.
