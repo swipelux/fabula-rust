@@ -80,7 +80,11 @@ const JOINS: &str =
 
 /// Vic by his mail address and, in a chat, by a name there. Nothing shows that they are one.
 fn two() -> (Bench, Value) {
-    let (bench, feed) = with(JOINS);
+    two_with("")
+}
+
+fn two_with(more: &str) -> (Bench, Value) {
+    let (bench, feed) = with(&format!("{JOINS}{more}"));
     let party = |kind: &str, value: &str, name: &str| json!({ "name": name, "keys": [{ "kind": kind, "value": value }] });
     let talk = |title: &str, party: Value| {
         json!({ "kind": "conversation", "channel": "chat", "title": title, "at": "2026-01-03T00:00:00Z",
@@ -146,6 +150,21 @@ fn two_records_are_one_by_a_persons_word_until_they_take_it_back() {
     assert_eq!(people(), 2);
     let back = bench.rows("ann", "select distinct state, because, by from links where because = 'looks so'");
     assert_eq!(back, [json!({ "state": "proposed", "because": "looks so", "by": "fabula" })]);
+}
+
+/// What the one is labelled counts for what the other wrote, from the word on and until it is taken back.
+#[test]
+fn who_may_read_is_decided_anew_when_two_become_one_and_when_they_are_two_again() {
+    let (bench, pair) = two_with(
+        "[[visibility.rules]]\nwhen = { label = 'investor' }\naudience = 'owners'\n\
+         [modules.labels]\nlist = { investor = ['email:vic@home.test'] }\n",
+    );
+    let chats = || bench.rows("ben", "select title from items where source = 'chat' order by 1").len();
+    assert_eq!(chats(), 1, "the owl's");
+    say(&bench, "ann", &pair, json!(true)).unwrap();
+    assert_eq!(chats(), 0);
+    say(&bench, "ann", &pair, json!(null)).unwrap();
+    assert_eq!(chats(), 1);
 }
 
 #[test]
