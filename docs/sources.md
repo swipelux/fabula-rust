@@ -199,6 +199,26 @@ query = { envelopes = { user_id = "…" } }                                     
   keep a password.
 - **An envelope is read again when its status changes.** One that was taken back stays, with `voided` as its status and why.
 
+## Pages that are watched
+
+A competitor's prices, a provider's terms. `web` reads each page you list and keeps every version of what it says; what only a script writes it does not see.
+
+```toml
+[sources.rivals]
+adapter = "web"
+every = "1d"
+audience = "everyone"
+
+[sources.rivals.config]
+pages = ["https://news.example/payments"]
+
+[sources.rivals.config.companies]          # pages that belong to a company, by its domain
+"bank.example" = ["https://bank.example/fees", "https://docs.bank.example/changelog"]
+```
+
+The module `changes` (on by default) says what came and what went, line by line: as `changed_pages` in the [brief](design.md), and in the view
+`page_changes`. A line that only moved is no change.
+
 ## A website
 
 Counts by day, and nothing of who came: `posthog` (visits by site and by where they came from), `google-analytics` (reads of each page, visits by kind of place)

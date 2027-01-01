@@ -1,9 +1,11 @@
 //! Web pages that are watched: a competitor's prices, a provider's terms. Each change of what a page says is a revision.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use fabula_core::http::{Http, Request};
 use fabula_core::protocol::{
     Adapter, AdapterError, AdapterInfo, Body, Check, Coverage, Document, ErrorClass, GoneBy, ItemFailure,
-    Out, RawItem, ReadRequest, Readers, Segment, Stream,
+    Key, Organisation, Out, Party, RawItem, ReadRequest, Readers, Segment, Stream,
 };
 use fabula_core::registry::{AdapterKind, SourceSetup};
 use serde::Deserialize;
@@ -12,7 +14,24 @@ use serde_json::json;
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
+    #[serde(default)]
     pages: Vec<String>,
+    /// Pages of a company, by its domain: `"bank.example" = ["https://docs.bank.example/fees"]`. They stand with what else is known of it.
+    #[serde(default)]
+    companies: BTreeMap<String, Vec<String>>,
+}
+
+impl Config {
+    fn all(&self) -> impl Iterator<Item = &String> {
+        self.pages.iter().chain(self.companies.values().flatten())
+    }
+
+    fn company(&self, url: &str) -> Option<&String> {
+        self.companies
+            .iter()
+            .find(|(_, pages)| pages.iter().any(|page| page == url))
+            .map(|(domain, _)| domain)
+    }
 }
 
 pub struct Web;
@@ -26,8 +45,14 @@ impl AdapterKind for Web {
                 .into(),
             document_version: 1,
             config_schema: json!({
-                "type": "object", "required": ["pages"], "additionalProperties": false,
-                "properties": { "pages": { "type": "array", "items": { "type": "string", "format": "uri" } } }
+                "type": "object", "additionalProperties": false,
+                "properties": {
+                    "pages": { "type": "array", "items": { "type": "string", "format": "uri" } },
+                    "companies": {
+                        "type": "object", "description": "Pages of a company, by its domain",
+                        "additionalProperties": { "type": "array", "items": { "type": "string", "format": "uri" } }
+                    }
+                }
             }),
             secrets: vec![],
         }
@@ -35,7 +60,21 @@ impl AdapterKind for Web {
 
     fn build(&self, source: SourceSetup) -> Result<Box<dyn Adapter>, AdapterError> {
         let http = source.http.clone().with_pause(std::time::Duration::from_secs(1));
-        Ok(Box::new(Reader { config: source.config()?, http }))
+        let config: Config = source.config()?;
+        let mut seen = BTreeSet::new();
+        if let Some(twice) = config.all().find(|page| !seen.insert(*page)) {
+            return Err(AdapterError::config(format!("the page {twice} is named twice")));
+        }
+        if seen.is_empty() {
+            return Err(AdapterError::config("name the pages to watch, in `pages` or under `companies`"));
+        }
+        Ok(Box::new(Reader { config, http }))
+    }
+
+    /// Whose a page is stands in no page.
+    fn shapes(&self, source: &SourceSetup) -> Result<String, AdapterError> {
+        let config: Config = source.config()?;
+        Ok(if config.companies.is_empty() { String::new() } else { json!(config.companies).to_string() })
     }
 }
 
@@ -73,7 +112,7 @@ fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
 
 impl Adapter for Reader {
     fn check(&mut self) -> Result<Vec<Check>, AdapterError> {
-        let pages = self.config.pages.iter().map(|url| match self.page(url) {
+        let pages = self.config.all().map(|url| match self.page(url) {
             Ok(Some(_)) => Check::ok(format!("read {url}")),
             Ok(None) => Check::failed(format!("read {url}"), "the page is not there"),
             Err(error) => Check::failed(format!("read {url}"), error.message),
@@ -86,7 +125,7 @@ impl Adapter for Reader {
     }
 
     fn read(&mut self, _: &ReadRequest, out: &mut dyn Out) -> Result<Coverage, AdapterError> {
-        for url in &self.config.pages {
+        for url in self.config.all() {
             match self.page(url) {
                 Ok(Some(text)) => {
                     let (id, body) = (url.clone(), Body::Text(text));
@@ -107,10 +146,15 @@ impl Adapter for Reader {
     fn normalize(&mut self, _: &str, id: &str, raw: &[u8]) -> Result<Document, AdapterError> {
         let text = String::from_utf8_lossy(raw);
         let (title, body) = text.split_once("\n\n").unwrap_or(("", &text));
+        let company = self.config.company(id).map(|domain| Party {
+            organisation: Some(Organisation { name: None, keys: vec![Key::domain(domain)] }),
+            ..Party::default()
+        });
         Ok(Document {
             channel: "web".into(),
             title: Some(title.trim()).filter(|title| !title.is_empty()).or(Some(id)).map(ToOwned::to_owned),
             url: Some(id.to_owned()),
+            parties: company.into_iter().collect(),
             segments: body.lines().filter(|line| !line.trim().is_empty()).map(Segment::body).collect(),
             ..Document::default()
         })

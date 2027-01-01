@@ -9,6 +9,7 @@ mod ask;
 #[cfg(feature = "backup")]
 pub mod backup;
 mod brief;
+mod changes;
 mod command;
 mod conflicts;
 pub mod files;
@@ -57,6 +58,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(stages::Stages),
         Box::new(conflicts::Conflicts),
         Box::new(snapshot::Snapshots),
+        Box::new(changes::Changes),
         Box::new(brief::Briefs),
         Box::new(alerts::Alerts),
         #[cfg(feature = "backup")]

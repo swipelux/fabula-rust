@@ -509,7 +509,7 @@ fn web_pages_keep_the_contract_and_only_words_count() {
         );
         Told { status: 200, headers: vec![("content-type".into(), "text/html".into())], body }
     });
-    let config = json!({ "pages": [format!("{}/a", site.url), format!("{}/b", site.url)] });
+    let config = json!({ "pages": [format!("{}/a", site.url)], "companies": { "bank.test": [format!("{}/b", site.url)] } });
     let found = conformance::problems(&mut || make("web", config.clone(), &[], &here()));
     assert!(found.is_empty(), "{found:?}");
 }
