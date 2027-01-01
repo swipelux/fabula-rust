@@ -80,7 +80,8 @@ Then [connect a source](#connect-your-sources). Fabula reads `fabula.toml` at it
 
 `fabula run` serves a page at http://127.0.0.1:7117. It opens with the companies you talk with. One box takes a name, words or a question. A
 company opens with what it wants, what is open and what comes next, and every number behind a sentence opens the call or the mail at those
-words. Each person signs in with a key of their own, from `fabula key add ann`.
+words. Who reads there can say what was read wrong, and it is gone for everyone. Each person signs in with a key of their own, from `fabula key add ann`,
+or with the account they have at work.
 
 People ask in Slack too: turn on `slack_answers`, and whoever writes to the app gets an answer made of what they may read.
 [How to set up both](docs/where-people-are.md).
@@ -118,8 +119,9 @@ Agents get `about`, `find`, `companies`, `search`, `open` and `query` (one SELEC
 | `github` | Issues and pull requests with comments, Markdown files |
 | `slack` | Channels; a private one shows only to its members |
 | `sql` | Rows of your own Postgres or SQLite, by queries you write |
+| `telegram` | The chats that each of you gives to a bot, in their own Telegram |
 | `web` | Pages you watch, and every change of what they say |
-| `http` | Any API that lists JSON, by a [recipe](docs/recipes.md). No code. Built in: Attio, Twenty, Stripe, Granola, Calendly, HeyReach, DocuSign, GitHub releases |
+| `http` | Any API that lists JSON, by a [recipe](docs/recipes.md). No code. Built in: Attio, Twenty, Stripe, Granola, Calendly, HeyReach, DocuSign, PostHog, Google Analytics, Search Console, GitHub releases |
 | `process` | Whatever [your own program](docs/adapter-protocol.md) reads, in any language |
 
 `fabula adapters slack` tells its settings and the least rights its key needs. [Sources](docs/sources.md) says how to get each key,

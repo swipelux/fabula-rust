@@ -3,67 +3,88 @@
 What a new version changes for whoever runs it. The format of versions is [semantic](https://semver.org); before 1.0 the config may
 change with a minor version, and it says so here. The database always upgrades itself.
 
-## Unreleased
+## 0.4.0
 
-- **Telegram** (adapter `telegram`): the chats that each of you gives to a bot in their own Telegram, one item a day for each.
-- **What changed on watched pages** (`changes`): the lines that came and went, in the brief and in the view `page_changes`. A page can be given a company
-  (`companies` of the adapter `web`) and stands with it.
+**Before you upgrade:** the database upgrades itself, and a program of before 0.4 opens it no more. At the first start all texts are indexed once more and, where rules go by labels, little shows
+until the records that give them were looked at. Beside a large CRM that takes some minutes. No setting has to be changed.
+
+### For people
+
+- **The page opens with the account one has at work** (`[server.sign_in]`, OpenID Connect): nobody needs a key for it then. Agents and programs still do.
 - **A person's word on what was read** (the tool `is_right`, and "Is this right?" on the page): a wrong claim is gone for everyone, also when the text is
   read again, and can be had back. The view `wrong_claims` holds them, with why.
 - **Joins that can be seen and undone** (`[modules.joins]`, off by default): which records are held to be one company and why, which may be, and the tool
   `same` for a person's word on it. On the page too.
-- **The page opens with the account one has at work** (`[server.sign_in]`, OpenID Connect): nobody needs a key for it then. Agents and programs still do.
 - **Questions, wherever they are asked:** a person says once how they want to be answered (the tool `prefer`), and it holds for them alone. With
   `[modules.ask.web]` a question may be answered from public pages too; the program lets out only words of the question and of the web itself.
 - **Answers in Slack** read the files that come with a question, and go on in a thread without being named again (`follow_hours`).
+- **What to know now** (`brief`, on by default): the tool `brief` puts together who waits, what is due, which calls come, what moved, what became of
+  promises and what was decided in these days, for all of us, for one of ours (`who`), or shortly for `each`. For one it begins with their next
+  call within a day and what to know of that company before it. Each module says its part, and one of your own can too (`registry.section`).
+- **Who waits for an answer** (`waiting`, on by default): they for ours, or we for theirs, by mail and in messages. A thread of mails is one talk,
+  thanks and a no ask for nothing, and whoever of ours has spoken with the company since, in a call or elsewhere, has answered. The tool
+  `waiting`, the view `waits`, and a line where a company is opened. No model is asked. `channels`, `most_days` and `closing` (words that end a
+  talk in your language) are yours to set. First letters of people nobody of ours ever answered stand apart.
+
+### What a company knows
+
+- **What became of promises and refusals** (`outcomes = true`, off unless you turn it on): a question of a pack says how its answers can end
+  (`[questions.ends]`: kept, lifted, answered), and later talks with the same company are read for it. The tool `matters` lists what is open and
+  what ended, with the words that show it; `settle` sets one right. A page no longer tells of what was kept. The pack `base` has it for next steps
+  and open questions. It takes about one request for each new talk with a company that has something open.
+- **Next steps** (module `tasks`): a task has an `owner`, and one `about` a company shows where that company is opened. With `until`, a stage of your
+  ladder, it is done by itself when the company comes to that stage after the task was made, such as when the contract is signed, and names what
+  shows it. It is done only by what everybody who sees the task may read. New: `change`, `reopen`, `list` for one owner or one company, and the view
+  `stage_signs`, with every sign of a stage and not only the first. `due` takes a day and nothing else now.
+- **What words mean here** (`glossary`, on by default): a pack can explain the company's own words (`[[terms]]`), and the tool `terms` finds a word among
+  them, the topics, the stages, the measures and the views, with the query that gives it. A query that names a view or a column there is not
+  is told which there are. `glossary = { gaps = "owners" }` counts what was asked for in vain, in the view `gaps`.
+- **Search finds more of what you mean.** Each talk takes one place, with its best passage and how many more fit (`more_in_it`): a thread of mails, a
+  day in a channel, a call. What a mail only copies from the one before counts after what was said. A word that stands in very many texts, such as
+  `our`, is not asked for when there are others. Filters are applied before the best are chosen, and `entity` also takes what a company is only
+  named in. All texts are indexed once more at the first start.
+- **Hand in a document** that no source holds with the tool `add`: it is searched, cited and taken back like what is told.
+- **Whose a talk is, on your word:** the tool `belongs` says which company a talk or a whole channel is of, when nothing in it shows that. It stands
+  when the talk is read again, and like every such tie it only holds back. A name or a channel can no longer be joined to two companies, which
+  would have made the two one.
+- **More mails find their company:** where a CRM knows no domain of a company, but one of its contacts has an address at a domain that spells the
+  company's name, the domain is the company's. Before, a person had to say so each time.
+- **A channel's company:** a record of your CRM can name the channel of its company (`rooms`), and what is said there is then of that company, also
+  when only your own people wrote. Whoever from outside writes there is the better proof, and such a tie only holds back. `fabula join
+  room:chat/C0123 domain:lake.example` says it without a CRM.
+
+### Who may read
+
+- **Sort what is said before anyone reads it** (`sorting`, off by default): a model tells which of the matters you name a conversation holds, such as
+  hiring, pay or a family, and rules say who may read those (`when = { matter = "pay" }`) and who may read what is not sorted yet (`when = { unsorted =
+  true }`). The tool `sort` sets one right. It takes one request for each new talk of the sources you name.
+  What only comes up, such as small talk, keeps nothing back.
+
+### Sources
+
+- **Telegram** (adapter `telegram`): the chats that each of you gives to a bot in their own Telegram, one item a day for each.
+- **What changed on watched pages** (`changes`): the lines that came and went, in the brief and in the view `page_changes`. A page can be given a company
+  (`companies` of the adapter `web`) and stands with it.
+- **Numbers of a website** can be read: recipes for PostHog, Google Analytics and Google Search Console, counts by day and nothing of who came.
+  For recipes of your own: `only_of_late`, and days as `{today-60}`.
+- A stream of the `sql` adapter can take its query from a file (`query_file`), and Postgres stops a query after a minute (`most_seconds`).
+
+### Packs
+
+- A pack can add to a brief (`[[in_brief]]`) and to what is shown of a company (`[[of_company]]`), each with one query.
+- A stage can ask for words in a record's title (`titled`, `not_titled`): a signed agreement, and not every paper that was signed.
+  One that ends a climb can say which stage brings a company back (`back_at`), and that it holds for as long as the record says so (`now`).
+
+### Fixed, and quicker
+
 - **An address that nothing gave is taken out of an answer,** and Slack shows no page beside a link in one. Either could have carried out what a model
   had read, had a mail told it to.
 - A task about a note and about something private no longer hides the note from those who could read it.
 - **A new source or module hides nothing any more.** Where rules go by labels, all that names a company was held back at such a start until every record was
   looked at again, and its index was made anew. Now that happens only when what gives the labels has changed.
+- A start is quick also while much waits for its labels, as on the first day beside a large CRM.
 - A step that is new, such as reading, passes over at once what is not for it. Beside many records the talks it is for came late.
 - **Opening a company is quicker** where many records name it, such as its payments: its stages and its people are looked up by what it took part in.
-- A stream of the `sql` adapter can take its query from a file (`query_file`), and Postgres stops a query after a minute (`most_seconds`).
-- A stage can ask for words in a record's title (`titled`, `not_titled`): a signed agreement, and not every paper that was signed.
-  One that ends a climb can say which stage brings a company back (`back_at`), and that it holds for as long as the record says so (`now`).
-- **Numbers of a website** can be read: recipes for PostHog, Google Analytics and Google Search Console, counts by day and nothing of who came.
-  For recipes of your own: `only_of_late`, and days as `{today-60}`.
-- **Search finds more of what you mean.** Each talk takes one place, with its best passage and how many more fit (`more_in_it`): a thread of mails, a
-  day in a channel, a call. What a mail only copies from the one before counts after what was said. A word that stands in very many texts, such as
-  `our`, is not asked for when there are others. Filters are applied before the best are chosen, and `entity` also takes what a company is only
-  named in. All texts are indexed once more at the first start.
-- **What words mean here** (`glossary`, on by default): a pack can explain the company's own words (`[[terms]]`), and the tool `terms` finds a word among
-  them, the topics, the stages, the measures and the views, with the query that gives it. A query that names a view or a column there is not
-  is told which there are. `glossary = { gaps = "owners" }` counts what was asked for in vain, in the view `gaps`.
-- **More mails find their company:** where a CRM knows no domain of a company, but one of its contacts has an address at a domain that spells the
-  company's name, the domain is the company's. Before, a person had to say so each time.
-- **Sort what is said before anyone reads it** (`sorting`, off by default): a model tells which of the matters you name a conversation holds, such as
-  hiring, pay or a family, and rules say who may read those (`when = { matter = "pay" }`) and who may read what is not sorted yet (`when = { unsorted =
-  true }`). The tool `sort` sets one right. It takes one request for each new talk of the sources you name.
-  What only comes up, such as small talk, keeps nothing back.
-- **Hand in a document** that no source holds with the tool `add`: it is searched, cited and taken back like what is told.
-- **Whose a talk is, on your word:** the tool `belongs` says which company a talk or a whole channel is of, when nothing in it shows that. It stands
-  when the talk is read again, and like every such tie it only holds back. A name or a channel can no longer be joined to two companies, which
-  would have made the two one.
-- **A channel's company:** a record of your CRM can name the channel of its company (`rooms`), and what is said there is then of that company, also
-  when only your own people wrote. Whoever from outside writes there is the better proof, and such a tie only holds back. `fabula join
-  room:chat/C0123 domain:lake.example` says it without a CRM.
-- A pack can add to a brief (`[[in_brief]]`) and to what is shown of a company (`[[of_company]]`), each with one query.
-- **What to know now** (`brief`, on by default): the tool `brief` puts together who waits, what is due, which calls come, what moved, what became of
-  promises and what was decided in these days, for all of us, for one of ours (`who`), or shortly for `each`. For one it begins with their next
-  call within a day and what to know of that company before it. Each module says its part, and one of your own can too (`registry.section`).
-- **Next steps** (module `tasks`): a task has an `owner`, and one `about` a company shows where that company is opened. With `until`, a stage of your
-  ladder, it is done by itself when the company comes to that stage after the task was made, such as when the contract is signed, and names what
-  shows it. It is done only by what everybody who sees the task may read. New: `change`, `reopen`, `list` for one owner or one company, and the view
-  `stage_signs`, with every sign of a stage and not only the first. `due` takes a day and nothing else now.
-- **Who waits for an answer** (`waiting`, on by default): they for ours, or we for theirs, by mail and in messages. A thread of mails is one talk,
-  thanks and a no ask for nothing, and whoever of ours has spoken with the company since, in a call or elsewhere, has answered. The tool
-  `waiting`, the view `waits`, and a line where a company is opened. No model is asked. `channels`, `most_days` and `closing` (words that end a
-  talk in your language) are yours to set. First letters of people nobody of ours ever answered stand apart.
-- **What became of promises and refusals** (`outcomes = true`, off unless you turn it on): a question of a pack says how its answers can end
-  (`[questions.ends]`: kept, lifted, answered), and later talks with the same company are read for it. The tool `matters` lists what is open and
-  what ended, with the words that show it; `settle` sets one right. A page no longer tells of what was kept. The pack `base` has it for next steps
-  and open questions. It takes about one request for each new talk with a company that has something open.
 
 ## 0.3.1
 
