@@ -174,6 +174,32 @@ fn a_source_of_labels_is_read_when_all_its_streams_were() {
     assert_eq!(calls(&bench, "ben"), 0, "the contacts were read, the companies with the label were not");
 }
 
+/// Each new source, and each module with a step of its own, hid all that names a company until every record was looked at again.
+#[test]
+fn a_new_source_hides_nothing_and_changed_labels_do() {
+    let config = format!("{CRM}{INVESTORS}{BY_RECORD}");
+    let (bench, feed) = with(&config);
+    let customer = company("Fund", "fund.test", &[], &json!({ "kind": "customer" }));
+    feed.0.lock().unwrap().companies.push(("fund".into(), customer));
+    bench.call("calls", "terms", "Vic: Our terms.");
+    collect(&bench, "crm");
+    collect(&bench, "calls");
+    work(&bench);
+    let waits = |bench: &Bench| -> i64 {
+        let sql = "select count(*) from step_state where state = 'waiting'";
+        bench.brain.store.read(|db| Ok(db.query_row(sql, [], |row| row.get(0))?)).unwrap()
+    };
+    assert_eq!((calls(&bench, "ben"), waits(&bench)), (1, 0));
+    let more = "[sources.more]\nadapter = 'folder'\naudience = 'everyone'\nconfig = { path = 'board', channel = 'note' }\n";
+    let bench = again(bench, &format!("{config}{more}"), &feed);
+    assert_eq!((calls(&bench, "ben"), waits(&bench)), (1, 0), "before any work is done");
+    // Customers are investors from now on, which shows once the record was looked at again.
+    let bench = again(bench, &config.replace("['investor']", "['customer']"), &feed);
+    assert_eq!(calls(&bench, "ben"), 0);
+    work(&bench);
+    assert_eq!(calls(&bench, "ben"), 0);
+}
+
 /// The same with nothing going wrong: the first start, with the steps' thread at work while the CRM is still being read.
 #[test]
 fn a_source_of_labels_that_is_still_being_read_has_not_been_read() {

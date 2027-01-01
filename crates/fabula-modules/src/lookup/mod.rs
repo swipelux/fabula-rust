@@ -433,7 +433,7 @@ fn canonical(asking: &Asking<'_>, id: &str) -> Result<Option<String>> {
 
 fn open_claim(asking: &Asking<'_>, id: &str) -> Result<Option<Value>> {
     let sql = "select id, kind, topic, entity_id, (select name from entities e where e.id = c.entity_id) as entity, value, side, at,
-                      by, made_at from claims c where id = ?1";
+                      by, right_by, made_at from claims c where id = ?1";
     let Some(claim) = asking.reader.query(sql, &[&id], 1)?.rows.pop() else { return Ok(None) };
     let evidence = "select v.item_id, i.title, i.channel, i.at, i.url, v.quote from evidence v
                     join items i on i.id = v.item_id where v.thing_id = ?1 order by v.ord";

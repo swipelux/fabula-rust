@@ -530,10 +530,18 @@ pub fn kernel_views() -> Vec<View> {
         View::new(
             "claims",
             "Something said, that happened or was decided, about an entity. `kind` says which, `topic` what it answers, `value` \
-             is JSON, `side` whose words it rests on.",
-            "select c.id, c.kind, c.topic, e.canonical_id as entity_id, c.value, c.side, c.at, c.by, c.made_at
+             is JSON, `side` whose words it rests on. `right_by` is who read it and said that it is right.",
+            "select c.id, c.kind, c.topic, e.canonical_id as entity_id, c.value, c.side, c.at, c.by, c.made_at,
+                    (select w.by from main.claim_word w where w.claim_id = c.id and w.holds = 1) as right_by
              from main.claim c left join main.entity e on e.id = c.entity_id
              where c.state = 'current' and {backed c.id}",
+        ),
+        View::new(
+            "wrong_claims",
+            "What was read and a person said to be wrong, who said so and why. It counts nowhere else.",
+            "select c.id, c.topic, e.canonical_id as entity_id, c.value, c.at, w.by as told_by, w.why, w.at as told_at
+             from main.claim_word w join main.claim c on c.id = w.claim_id left join main.entity e on e.id = c.entity_id
+             where w.holds = 0 and {backed c.id}",
         ),
         View::new(
             "facts",

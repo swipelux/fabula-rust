@@ -14,6 +14,7 @@ pub(crate) mod shape;
 mod slack;
 mod sql;
 mod talk;
+mod telegram;
 mod token;
 mod web;
 
@@ -57,6 +58,7 @@ pub fn kinds() -> Vec<Box<dyn AdapterKind>> {
         Box::new(mail::imap::Imap),
         Box::new(slack::Slack),
         Box::new(sql::Sql),
+        Box::new(telegram::Telegram),
         Box::new(web::Web),
     ]
 }

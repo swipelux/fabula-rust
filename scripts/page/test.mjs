@@ -212,6 +212,63 @@ test("an answer opens to the words it rests on, in the call they were said in", 
   assert.ok(await inSight("#wanted"), "a number of the summary opens at the words too");
 });
 
+const call = async (who, tool, body) => {
+  const headers = { authorization: `Bearer ${keys[who]}`, "content-type": "application/json" };
+  const answer = await fetch(`${base}/tools/${tool}`, { method: "POST", headers, body: JSON.stringify(body) });
+  return { status: answer.status, ...(await answer.json()) };
+};
+
+test("what was read wrong is taken out, and back again", async () => {
+  const opens = async () => {
+    await page.click("Companies", "#nav a");
+    await page.click("Northwind Observatory");
+    await has("What was said");
+  };
+  await signIn("ben");
+  await opens();
+  await page.click("200,000 euros", "summary");
+  await has("Is this right?");
+  await page.click("Yes", ".ask button");
+  await has("Kept as right.");
+  await opens();
+  await page.click("200,000 euros", "summary");
+  await has("You said this is right.");
+  await page.click("No", ".ask button");
+  await picture("wrong");
+  await page.click("Take it out", ".ask button");
+  await has("Taken out for everyone");
+  const { result: [wrong] } = await call("ann", "query", { sql: "select id, told_by from wrong_claims" });
+  assert.equal(wrong.told_by, "ben");
+  await page.click("Undo", ".ask button");
+  await has("Is this right?");
+  await call("ann", "is_right", { id: wrong.id, right: false });
+  await opens();
+  assert.equal(await page.get("[...document.querySelectorAll('.topic summary')].filter((one) => one.innerText.startsWith('200,000')).length"), 0);
+  await call("ann", "is_right", { id: wrong.id, right: null });
+});
+
+test("two companies are one by a word of who may say so, and two again", async () => {
+  const { result } = await call("ann", "query", { sql: "select id, name from entities where kind = 'organisation' and name in ('Northwind Observatory', 'Lakeside School')" });
+  const pair = { a: result[0].id, b: result[1].id };
+  assert.equal((await call("ben", "same", { ...pair, same: true })).status, 400, "ben is not one of those who may");
+  assert.equal((await call("ann", "same", { ...pair, same: true })).status, 200);
+  await signIn("ann");
+  await page.click("Companies", "#nav a");
+  await has("3 companies");
+  await page.click("Northwind Observatory");
+  await page.click("Taken together or apart", "summary");
+  await has("You said they are one");
+  await picture("joined");
+  await page.click("Undo", ".ask button");
+  await has("As it was before");
+  await page.click("Companies", "#nav a");
+  await has("4 companies");
+  await signIn("ben");
+  await page.click("Companies", "#nav a");
+  await page.click("Northwind Observatory");
+  await lacks("Taken together or apart", "May be the same");
+});
+
 test("words are found far down a long call", async () => {
   await signIn("ben");
   await page.enter("#words", "zebra coating");

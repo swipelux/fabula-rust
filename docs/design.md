@@ -260,6 +260,8 @@ reading = { packs = ["sales"], model = "reader" }
 | `conflicts` | Where two sources disagree of one company, as a question to a person | off |
 | `snapshot` | What your pack's measures say at the end of each week, and what changed since and why | off |
 | `web` | A page in the browser for people: one box for a name, words or a question | on |
+| `changes` | What came and what went on the pages that are watched | on, where a source is `web` |
+| `joins` | Which records are held to be one company or person, and why; a person says so or takes it back | off, needs who may |
 | `slack_answers` | Answers in Slack, with the rights of whoever asks | off, needs `ask` |
 | `alerts` | Tells the operator when something needs them, and when it is over | off |
 | `backup` | An encrypted, checked copy of everything each day | off |

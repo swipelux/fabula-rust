@@ -42,6 +42,7 @@ audiences = ["everyone", "lists"]
 reading = { model = "standin" }
 pages = { model = "standin", least_claims = 1 }
 ask = { model = "standin" }
+joins = { who = "owners" }
 `);
   put("fabula.toml", config);
 }

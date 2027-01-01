@@ -199,6 +199,56 @@ query = { envelopes = { user_id = "…" } }                                     
   keep a password.
 - **An envelope is read again when its status changes.** One that was taken back stays, with `voided` as its status and why.
 
+## Telegram
+
+The chats that each of you gives to a bot, in their own Telegram. Groups are not read, and nothing from before the bot was connected.
+
+1. Make a bot with @BotFather, turn on **Business Mode** for it, and use it for nothing else. Its token goes into `secrets`.
+2. Whoever wants their chats here connects the bot themselves: Settings, Telegram Business, Chatbots. There they choose which chats it gets, and there they take
+   it back. This takes Telegram Premium. The bot needs no right to answer, so leave that off.
+3. `fabula check` tells the number of each account that connected the bot. Put those of yours into `accounts`, and as a key with the person.
+
+```toml
+[people.ann]
+email = "ann@acme.example"
+keys = ["telegram:123456789"]
+
+[sources.telegram]
+adapter = "telegram"
+every = "10m"
+audience = "everyone"
+secrets = { token = "env:TELEGRAM_BOT_TOKEN" }
+config = { accounts = ["123456789"] }      # read_by = "audience" shows the chats to all of the audience
+```
+
+- **A chat shows to the one of you who had it,** unless you say `read_by = "audience"`. Choose before you begin: what came in before a change of it stays
+  hidden, as Telegram does not give it again. Tell those on the other side what you keep, where the law asks for it.
+- **Of an account that is not in `accounts` nothing is kept.** Anyone in the world can connect a bot.
+- **Telegram keeps a message for a day.** If Fabula stands still for longer, what was said meanwhile is not read. Two programs cannot read one bot.
+- An edit and a deletion are followed for three days. A picture, a voice message or a file is named and not read. Chats with bots, and the one in which
+  Telegram sends login codes, are left out.
+- Tried against a stand-in, not yet against the live service.
+
+## Pages that are watched
+
+A competitor's prices, a provider's terms. `web` reads each page you list and keeps every version of what it says; what only a script writes it does not see.
+
+```toml
+[sources.rivals]
+adapter = "web"
+every = "1d"
+audience = "everyone"
+
+[sources.rivals.config]
+pages = ["https://news.example/payments"]
+
+[sources.rivals.config.companies]          # pages that belong to a company, by its domain
+"bank.example" = ["https://bank.example/fees", "https://docs.bank.example/changelog"]
+```
+
+The module `changes` (on by default) says what came and what went, line by line: as `changed_pages` in the [brief](design.md), and in the view
+`page_changes`. A line that only moved is no change.
+
 ## A website
 
 Counts by day, and nothing of who came: `posthog` (visits by site and by where they came from), `google-analytics` (reads of each page, visits by kind of place)

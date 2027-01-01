@@ -340,7 +340,53 @@ pub fn part(tx: &Transaction<'_>, config: &Config, clock: &Clock, a: &str, b: &s
             "they are also one by way of others; part one of these first: {pairs}"
         )));
     }
-    // Both are worked out before anything is decided for either, or the first would still be taken for the other.
+    settle_both(tx, config, clock, a, b)
+}
+
+/// A person's word on whether two records are one. None takes it back: then it is as Fabula held it before.
+pub fn say(
+    tx: &Transaction<'_>,
+    config: &Config,
+    clock: &Clock,
+    (a, b): (&str, &str),
+    one: Option<bool>,
+    by: &str,
+) -> Result<()> {
+    let (a, b) = if a < b { (a, b) } else { (b, a) };
+    let Some(one) = one else { return unsay(tx, config, clock, a, b) };
+    if a == b || entity_kind(tx, a)?.is_none() || entity_kind(tx, a)? != entity_kind(tx, b)? {
+        return Err(Error::refused("give two different ones, both companies or both people"));
+    }
+    // What a person said before is no longer as Fabula held it.
+    tx.execute(
+        "insert into link_before (a, b, state, rule, item_id, at)
+         select ?1, ?2, k.state, k.rule, k.item_id, k.at from (select 1) left join entity_link k on k.a = ?1 and k.b = ?2
+         where k.by is null or k.by = 'fabula' on conflict (a, b) do nothing",
+        [a, b],
+    )?;
+    if one {
+        join(tx, config, clock, a, b, &Link { rule: "said so", by, item: None }).map(|_| ())
+    } else {
+        part(tx, config, clock, a, b, by)
+    }
+}
+
+fn unsay(tx: &Transaction<'_>, config: &Config, clock: &Clock, a: &str, b: &str) -> Result<()> {
+    let known = tx.execute("delete from entity_link where a = ?1 and b = ?2 and by <> 'fabula'", [a, b])?;
+    if known == 0 {
+        return Err(Error::refused("nobody has said anything of these two"));
+    }
+    tx.execute(
+        "insert into entity_link (a, b, state, rule, by, item_id, at)
+         select a, b, state, rule, 'fabula', item_id, at from link_before where a = ?1 and b = ?2 and state is not null",
+        [a, b],
+    )?;
+    tx.execute("delete from link_before where a = ?1 and b = ?2", [a, b])?;
+    settle_both(tx, config, clock, a, b)
+}
+
+/// After something changed between two. Both are worked out before anything is decided for either, or the first would still be taken for the other.
+fn settle_both(tx: &Transaction<'_>, config: &Config, clock: &Clock, a: &str, b: &str) -> Result<()> {
     settle(tx, a)?;
     settle(tx, b)?;
     names::settle_these(tx, config, clock, [a, b])?;
@@ -387,6 +433,13 @@ pub(crate) fn set_link(
          where entity_link.by = 'fabula' or excluded.by <> 'fabula'",
         params![a, b, state, link.rule, link.by, link.item, clock.stamp()],
     )?;
+    if link.by == "fabula" {
+        // Under a person's word it is kept for when they take that back.
+        tx.execute(
+            "update link_before set state = ?3, rule = ?4, item_id = ?5, at = ?6 where a = ?1 and b = ?2",
+            params![a, b, state, link.rule, link.item, clock.stamp()],
+        )?;
+    }
     Ok(())
 }
 
@@ -420,6 +473,7 @@ pub(crate) fn cluster_without(connection: &Connection, entity: &str, rule: &str)
 pub(crate) fn unlink(tx: &Transaction<'_>, a: &str, b: &str) -> Result<()> {
     let (a, b) = if a < b { (a, b) } else { (b, a) };
     tx.execute("delete from entity_link where a = ?1 and b = ?2 and by = 'fabula'", [a, b])?;
+    tx.execute("update link_before set state = null where a = ?1 and b = ?2", [a, b])?;
     Ok(())
 }
 

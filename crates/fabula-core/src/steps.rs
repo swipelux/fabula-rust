@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use jiff::SignedDuration;
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -161,15 +161,23 @@ pub fn wake(tx: &Transaction<'_>, clock: &Clock, step: &str, item: &str, rev: i6
     Ok(())
 }
 
+/// Why a step passed over what it says does not concern it. Who may read the item changes nothing in that.
+const NOT_FOR_IT: &str = "it has nothing to do with these";
+
 /// Sets waiting what must be done again now that an item has other readers.
 pub(crate) fn wake_for_audience(tx: &Transaction<'_>, clock: &Clock, item: &str) -> Result<()> {
     tx.prepare_cached(
         "update step_state set state = 'waiting', tries = 0, due_at = ?2 where item_id = ?1 and step <> 'parse'
-             and (state = 'skipped' or step in (select name from step where minds_audience = 1))",
+             and (state = 'skipped' and why is not ?3 or step in (select name from step where minds_audience = 1))",
     )?
-    .execute([item, &clock.stamp()])?;
+    .execute([item, &clock.stamp(), NOT_FOR_IT])?;
     Ok(())
 }
+
+/// By what the steps that put labels on were made when they last ran, for each source.
+const LABELLED_BY: &str = "labelled_by";
+/// The sources that give labels, and by what each source's items were labelled.
+type LabelledBy = (Vec<String>, BTreeMap<String, Vec<String>>);
 
 /// The steps that run, and their order.
 pub struct Engine<'a> {
@@ -237,20 +245,54 @@ impl Engine<'_> {
                 for (source, kind, channel) in &there {
                     if !step.concerns(source, kind, channel) {
                         tx.execute(
-                            "update step_state set state = 'skipped', why = 'it has nothing to do with these', at = ?5
+                            "update step_state set state = 'skipped', why = ?6, at = ?5
                              where step = ?1 and state = 'waiting' and item_id in (
                                  select i.id from item i join document d on d.item_id = i.id where i.source = ?2 and d.kind = ?3 and d.channel = ?4)",
-                            params![step.name(), source, kind, channel, now],
+                            params![step.name(), source, kind, channel, now, NOT_FOR_IT],
                         )?;
                     }
                 }
             }
             // Looked at again when the queue is empty.
-            let ready = if self.label_sources().is_empty() { "yes" } else { "no" };
-            store::set(tx, audience::LABELS_READY, ready)?;
+            let ready = self.labels_are_ready(tx)?;
+            store::set(tx, audience::LABELS_READY, &ready)?;
             self.hold_unlabelled(tx)?;
             store::set(tx, "steps", &steps)
         })
+    }
+
+    /// How it stands with the labels after a start with other steps or sources. While those that put labels on are as they were, what is labelled stays so:
+    /// else each new source would hide all that names a company until the last record was looked at again.
+    fn labels_are_ready(&self, tx: &Transaction<'_>) -> Result<String> {
+        let needed = self.label_sources();
+        let steps = self.steps.iter().filter(|step| step.decides_audience());
+        // By source, as a new one changes nothing for the others.
+        let made_with = |source: &String| -> Vec<String> {
+            steps.clone().map(|step| format!("{} {}", step.name(), step.made_with(source))).collect()
+        };
+        let now: BTreeMap<&String, Vec<String>> =
+            self.config.sources.keys().map(|source| (source, made_with(source))).collect();
+        let before = store::get(tx, LABELLED_BY)?;
+        store::set(tx, LABELLED_BY, &json!([needed, now]).to_string())?;
+        if needed.is_empty() {
+            return Ok("yes".to_owned());
+        }
+        let before: Option<LabelledBy> = before.and_then(|before| serde_json::from_str(&before).ok());
+        let same = before.is_some_and(|(from, by)| {
+            from == needed && by.iter().all(|(source, by)| now.get(source).is_none_or(|now| now == by))
+        });
+        let was = store::get(tx, audience::LABELS_READY)?.unwrap_or_default();
+        if !same || was != "yes" {
+            return Ok(if same && was == "again" { was } else { "no".to_owned() });
+        }
+        let waits: bool = tx.query_row(
+            "select exists (select 1 from step_state s join item i on i.id = s.item_id
+                 where s.state in ('waiting', 'failed') and i.source in (select value from json_each(?1))
+                     and s.step in (select name from step where decides_audience = 1 union select 'parse'))",
+            [serde_json::to_string(&needed)?],
+            |row| row.get(0),
+        )?;
+        Ok(if waits { "again" } else { "yes" }.to_owned())
     }
 
     /// What showed by labels that are being put on anew is held until they are.
@@ -540,7 +582,20 @@ impl Engine<'_> {
 
     fn wake_followers(&self, tx: &Transaction<'_>, step: &str, item: &ItemRef, made: Made) -> Result<()> {
         let is_done = "select exists (select 1 from step_state where step = ?1 and item_id = ?2 and rev = ?3 and state = 'done')";
-        for next in self.steps.iter().filter(|next| next.after() == step && next.name() != step) {
+        let mut followers =
+            self.steps.iter().filter(|next| next.after() == step && next.name() != step).peekable();
+        if followers.peek().is_none() {
+            return Ok(());
+        }
+        let about: Option<(String, String)> = tx
+            .prepare_cached("select kind, channel from document where item_id = ?1")?
+            .query_row([&item.id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        for next in followers {
+            // It would only say so, and for a model's step that takes its turn among the talks it is for.
+            if about.as_ref().is_some_and(|(kind, channel)| !next.concerns(&item.source, kind, channel)) {
+                continue;
+            }
             let stands = made == Made::Same && next.lane() == Lane::Model;
             if stands
                 && tx

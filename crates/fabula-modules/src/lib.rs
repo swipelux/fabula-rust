@@ -9,10 +9,12 @@ mod ask;
 #[cfg(feature = "backup")]
 pub mod backup;
 mod brief;
+mod changes;
 mod command;
 mod conflicts;
 pub mod files;
 mod glossary;
+mod joins;
 mod labels;
 mod lookup;
 mod meetings;
@@ -47,6 +49,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(meetings::Meetings),
         Box::new(waiting::Waiting),
         Box::new(statements::Statements),
+        Box::new(joins::Joins),
         Box::new(tasks::Tasks),
         Box::new(sorting::Sorting),
         Box::new(reading::Reading),
@@ -55,6 +58,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(stages::Stages),
         Box::new(conflicts::Conflicts),
         Box::new(snapshot::Snapshots),
+        Box::new(changes::Changes),
         Box::new(brief::Briefs),
         Box::new(alerts::Alerts),
         #[cfg(feature = "backup")]
