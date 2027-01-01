@@ -5,6 +5,11 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **Questions, wherever they are asked:** a person says once how they want to be answered (the tool `prefer`), and it holds for them alone. With
+  `[modules.ask.web]` a question may be answered from public pages too; the program lets out only words of the question and of the web itself.
+- **Answers in Slack** read the files that come with a question, and go on in a thread without being named again (`follow_hours`).
+- **An address that nothing gave is taken out of an answer,** and Slack shows no page beside a link in one. Either could have carried out what a model
+  had read, had a mail told it to.
 - A step that is new, such as reading, passes over at once what is not for it. Beside many records the talks it is for came late.
 - **Opening a company is quicker** where many records name it, such as its payments: its stages and its people are looked up by what it took part in.
 - A stream of the `sql` adapter can take its query from a file (`query_file`), and Postgres stops a query after a minute (`most_seconds`).
@@ -24,6 +29,7 @@ change with a minor version, and it says so here. The database always upgrades i
 - **Sort what is said before anyone reads it** (`sorting`, off by default): a model tells which of the matters you name a conversation holds, such as
   hiring, pay or a family, and rules say who may read those (`when = { matter = "pay" }`) and who may read what is not sorted yet (`when = { unsorted =
   true }`). The tool `sort` sets one right. It takes one request for each new talk of the sources you name.
+  What only comes up, such as small talk, keeps nothing back.
 - **Hand in a document** that no source holds with the tool `add`: it is searched, cited and taken back like what is told.
 - **Whose a talk is, on your word:** the tool `belongs` says which company a talk or a whole channel is of, when nothing in it shows that. It stands
   when the talk is read again, and like every such tie it only holds back. A name or a channel can no longer be joined to two companies, which

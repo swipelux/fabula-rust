@@ -318,7 +318,7 @@ function answerOf({ notes, result: { answer, sources } }) {
   const { blocks, order } = answered(answer, sources);
   const from = (id) => sources.find((source) => source.id === id);
   const part = ({ text, strong, cite, id, missing }) => {
-    if (cite) return inside(linkOf(from(id)), el("sup", { class: "cite", title: from(id).title }, `[${cite}]`));
+    if (cite) return toSource(from(id), el("sup", { class: "cite", title: from(id).title }, `[${cite}]`));
     if (missing) return el("sup", { class: "cite", title: "This id opens nothing: do not rely on what stands beside it" }, "[?]");
     return strong ? el("strong", {}, prose(strong)) : prose(text);
   };
@@ -337,12 +337,14 @@ function answerOf({ notes, result: { answer, sources } }) {
     el("ol", { class: "rests" }, order.map(from).map((source) =>
       el("li", {},
         source.quote && el("q", {}, source.quote), " ",
-        inside(linkOf(source), source.title || source.id), " ", small(source.channel, day(source.at))))),
+        toSource(source, source.title || source.id), " ", small(source.channel, day(source.at))))),
   ];
 }
 
 /** A claim leads to the words it rests on, in the item they stand in. */
 const linkOf = ({ id, item, quote }) => (item ? atWords(item, quote) : toOpen(id));
+/** A page of the web opens there. */
+const toSource = (source, child) => (source.id.startsWith("web_") ? outside(source.url, child) ?? child : inside(linkOf(source), child));
 
 async function companies(text, named, passages, signal) {
   const { notes, result: { entities } } = await named;

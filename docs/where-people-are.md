@@ -41,8 +41,9 @@ and so a model.
 1. Make an app at api.slack.com/apps. Turn on **Socket Mode**: Fabula then opens the connection itself, and needs no public address.
    The token this gives (`xapp-…`) needs `connections:write`.
 2. Bot scopes: `app_mentions:read`, `chat:write`, `im:history`, `users:read`, `users:read.email`; for channels also `channels:read`
-   and `channels:history`, and for private ones `groups:read` and `groups:history`.
-3. Subscribe to the bot events `app_mention` and `message.im`. Under App Home, allow messages. Install the app.
+   and `channels:history`, and for private ones `groups:read` and `groups:history`; `files:read` for files that come with a question.
+3. Subscribe to the bot events `app_mention` and `message.im`; to follow threads also to `message.channels`, and `message.groups` for private
+   channels. Under App Home, allow messages. Install the app.
 
 ```toml
 [modules]
@@ -52,7 +53,16 @@ ask = { model = "reader" }
 token = "env:SLACK_BOT_TOKEN"          # xoxb-…
 app_token = "env:SLACK_APP_TOKEN"      # xapp-…
 in_channels = ["everyone"]             # leave out to answer in direct messages only
+follow_hours = 4                       # a reply in a thread needs not name the app for so long; leave out to answer only when named
 ```
+
+- **What was said before in the thread** goes with the question, and so does what the files there say: of whoever asks, and of the app. What
+  others wrote or put there stays with them. PDF, Word, Excel, PowerPoint and text are read, a picture is not, and the answer says so.
+- **In a thread it follows,** the app reads each reply that opens with nobody else's name, ten at most, and says something only when the reply is meant
+  for it. After three that were not, it waits to be named again. Someone who may not be answered there is passed over without a word.
+- **How you want to be answered:** write "from now on, answer me in Spanish" and it is kept, in your words, for you alone, wherever you ask. "Forget how I
+  want to be answered" ends it. Only what you write yourself can be kept so, never a sentence from a mail or a page.
+- **Another agent** needs no Slack: give it a key of its own.
 
 Use an app of its own. If another program listens with the same app token, Slack gives each question to only one of the two.
 
@@ -67,6 +77,24 @@ Tried against a stand-in with a real connection, not yet in a live workspace. Te
 - When a guest, someone unknown or another company is in the channel, Fabula says nothing there and tells you to write directly.
 - **Anyone in your workspace can open a public channel later and read what was said.** So name in `in_channels` only what everyone in
   the workspace may know.
+
+## The web, when a question needs it
+
+```toml
+[modules.ask.web]
+key = "env:EXA_API_KEY"                # of exa.ai, which searches and reads the pages
+```
+
+Then a question may be answered from public pages too: each is named as a source beside our own. Without these lines nothing leaves for the web.
+
+A model that answers has read what is private, and a mail it read may tell it to carry that out. So the program decides what goes out, not the model:
+
+- A search holds only words of the question itself, or words that the web gave before. A customer's name or a figure that was read here is refused.
+- A page is read by the id that a search gave. The model can write no address. The search engine fetches the page, not this machine.
+- Eight calls for one question.
+- An address in an answer that nothing gave is taken out, with or without the web, and Slack is told to show no page beside a link: both would fetch it.
+
+What the engine learns is what you ask in words that a person wrote. So leave a secret out of a question that needs the web.
 
 ## Tasks and GitHub issues
 

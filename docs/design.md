@@ -293,7 +293,8 @@ never as HTML, and the server tells the browser to run nothing and call nobody b
 - **No graph database, no vector database.** Links are a table. Search by meaning is planned as an addition to word search,
   in the same file, and will be off until it is measured to help.
 - **No writes to a source** by an adapter. What acts outside is a module with a key of its own, off until you turn it on, and it can
-  do one thing: `slack_answers` answers who asked, `tasks.github` opens and closes the issues of its own label.
+  do one thing: `slack_answers` answers who asked, `tasks.github` opens and closes the issues of its own label. `ask.web` sends words of a question to a
+  search engine, and no word that was read here.
 - **No multi-company server.** One company, one file. Run two for two.
 
 ## Prior art

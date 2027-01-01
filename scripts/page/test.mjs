@@ -35,6 +35,8 @@ const lacks = async (...words) => {
   const text = await page.text();
   for (const word of words) assert.ok(!text.includes(word), `"${word}" is on the page:\n${text.slice(0, 1500)}`);
 };
+/** The examples are of 2026, and a day of another year than this is shown with it. */
+const in2026 = (day) => (new Date().getUTCFullYear() === 2026 ? day : `${day} 2026`);
 const asked = (tool) => page.asked.filter((one) => one.url.endsWith(`/tools/${tool}`)).length;
 const inSight = (selector) => page.get(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return !!r && r.top > 0 && r.bottom < innerHeight; })()`);
 
@@ -142,7 +144,7 @@ test("a company opens with its summary, what is ahead, what was said and what ca
   const text = await page.text();
   const parts = ["Where we stand", "Coming up", "What was said", "Latest", "People", "Records"];
   assert.deepEqual(parts.toSorted((a, b) => text.indexOf(`\n${a}\n`) - text.indexOf(`\n${b}\n`)), parts);
-  await has("Customer", "northwind.example", "On 12 Jan they told us", "Dome fitting", "3 mails", "meeting, call", "Mara Quist", "Invoice 17");
+  await has("Customer", "northwind.example", `On ${in2026("12 Jan")} they told us`, "Dome fitting", "3 mails", "meeting, call", "Mara Quist", "Invoice 17");
   await lacks("no name", "Without a title", "2026-01-12", "latest_items", "item_", "ent_");
   assert.equal(text.match(/Your offer/g).length, 1, "one thread is one row");
 });
@@ -177,7 +179,7 @@ test("a mail shows its links and folds away what it copies", async () => {
   await signIn("ben");
   await page.enter("#words", "board meets march");
   await page.click("Re: Your offer");
-  await has("Mail · 2 Feb, 10:00", "The board meets on 10 March", "Copied from earlier");
+  await has(`Mail · ${in2026("2 Feb")}, 10:00`, "The board meets on 10 March", "Copied from earlier");
   await lacks("Here is our offer", "northwind-offer");
   await page.click("Copied from earlier");
   await has("Here is our offer");
