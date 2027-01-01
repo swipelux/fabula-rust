@@ -243,12 +243,54 @@ pub struct Server {
     /// The names it is reached by, when not on this machine only: `brain.acme.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
+    /// Lets people open the page with the account they have at work, and not with a key.
+    pub sign_in: Option<SignIn>,
 }
 
 impl Default for Server {
     fn default() -> Self {
-        Self { listen: default_listen(), hosts: Vec::new() }
+        Self { listen: default_listen(), hosts: Vec::new(), sign_in: None }
     }
+}
+
+/// Whoever tells us who somebody is, by OpenID Connect: Google, Okta, Keycloak and others.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignIn {
+    /// `https://accounts.google.com`
+    pub issuer: String,
+    pub client_id: String,
+    /// `env:` or `file:`
+    pub client_secret: String,
+    /// Where people open the page: `https://brain.acme.example`. They come back to `/signed-in` there.
+    pub address: String,
+    /// So long it stays open in a browser.
+    #[serde(default = "thirty")]
+    pub days: u32,
+}
+
+const fn thirty() -> u32 {
+    30
+}
+
+impl SignIn {
+    /// Who somebody is must not be read or changed on its way. Within this machine nobody is on the way.
+    pub(crate) fn check(&self) -> Result<()> {
+        for (name, address) in [("issuer", &self.issuer), ("address", &self.address)] {
+            if !is_safe(address) {
+                return Err(Error::config(format!("server.sign_in.{name}"), "it must begin with https://"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Whether nobody between here and that address can listen in.
+pub fn is_safe(address: &str) -> bool {
+    let Ok(address) = url::Url::parse(address) else { return false };
+    let here = ["127.0.0.1", "localhost", "[::1]"];
+    address.scheme() == "https"
+        || address.scheme() == "http" && address.host_str().is_some_and(|host| here.contains(&host))
 }
 
 impl Config {
@@ -346,6 +388,7 @@ impl Config {
     }
 
     fn check(&self) -> Result<()> {
+        self.server.sign_in.as_ref().map_or(Ok(()), SignIn::check)?;
         let audiences = self.audiences();
         if audiences.contains_key("held") {
             return Err(Error::config(

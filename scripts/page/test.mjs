@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { chrome, pause } from "./chrome.mjs";
-import { company, standIn } from "./company.mjs";
+import { accounts, company, standIn } from "./company.mjs";
 
 const repository = resolve(import.meta.dirname, "../..");
 const program = resolve(repository, process.env.FABULA ?? "target/debug/fabula");
@@ -112,6 +112,53 @@ test("whoever has only notes yet starts with those", async () => {
   }
   // It was another Fabula, so its address is not that of the one the last test looks for.
   page.asked.length = 0;
+});
+
+test("with an account at work nobody needs a key", async () => {
+  const [home, port] = [join(folder, "../signed"), await free()];
+  mkdirSync(home);
+  const there = (...words) => promisify(execFile)(program, words, { cwd: home, timeout: 60_000 });
+  await there("init", "Tiny", "eve@tiny.example");
+  writeFileSync(join(home, "notes/pricing.md"), "# Pricing\n\nWe charge 40 euros a month.\n");
+  writeFileSync(join(home, "hush"), "hush");
+  let email = "mallory@tiny.example";
+  const knows = await accounts(() => email);
+  const address = `http://127.0.0.1:${port}`;
+  writeFileSync(join(home, "fabula.toml"), `${readFileSync(join(home, "fabula.toml"))}
+[server]
+listen = "127.0.0.1:${port}"
+[server.sign_in]
+issuer = "${knows.url}"
+client_id = "page"
+client_secret = "file:hush"
+address = "${address}"
+`);
+  let server;
+  try {
+    await there("collect");
+    server = spawn(program, ["run", "--only-serve"], { cwd: home, stdio: "ignore" });
+    await answers(address);
+    await page.open(`${address}/`);
+    await page.click("Sign in with 127.0.0.1");
+    await has("does not know the mail address of that account");
+    await picture("sign-in");
+    email = "eve@tiny.example";
+    await page.click("Sign in with 127.0.0.1");
+    await has("Came in last", "Pricing");
+    assert.equal(await page.get("location.search"), "");
+    assert.equal(await page.get("document.cookie"), "", "no script can read what opens the page");
+    await page.open(`${address}/`);
+    await has("Pricing");
+    await page.click("Sign out");
+    await has("Your key");
+    await page.open(`${address}/`);
+    await has("Your key");
+  } finally {
+    server?.kill();
+    knows.close();
+  }
+  page.asked.length = 0;
+  page.wrong.length = 0;
 });
 
 test("the list of companies can be put in another order and narrowed to a label", async () => {

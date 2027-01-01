@@ -183,7 +183,7 @@ fn key_of(bench: &Bench, name: &str) -> String {
 }
 
 fn holder(bench: &Bench, key: &str) -> Option<Who> {
-    bench.brain.store.read(|db| by_key(db, &bench.brain.config, key)).unwrap()
+    bench.brain.store.read(|db| by_key(db, &bench.brain.config, &bench.clock, key)).unwrap()
 }
 
 /// Ann leaves. The config no longer starts with an agent that acts for her, so it is made to act for Ben, who takes her work over.
@@ -225,7 +225,7 @@ fn who_left_reads_nothing_through_a_fabula_that_still_runs() {
     let config = Config::parse(&text, bench.folder.path()).unwrap();
     let new = Brain::open(config, &modules(&bench.model), bench.clock.clone()).unwrap();
     assert!(
-        new.store.read(|db| by_key(db, &new.config, &key)).unwrap().is_none(),
+        new.store.read(|db| by_key(db, &new.config, &new.store.clock, &key)).unwrap().is_none(),
         "control: the new one does not know her"
     );
     let who = holder(&bench, &key);
@@ -252,7 +252,7 @@ fn a_key_that_was_taken_back_does_not_open_again_from_a_copy() {
     fabula_modules::backup::restore(&copy, &bench.folder.path().join("secret.key"), Some(&back)).unwrap();
     let config = Config::parse(&format!("database = 'back.db'\n{CONFIG}"), bench.folder.path()).unwrap();
     let restored = Brain::open(config, &modules(&bench.model), bench.clock.clone()).unwrap();
-    let who = restored.store.read(|db| by_key(db, &restored.config, &key)).unwrap();
+    let who = restored.store.read(|db| by_key(db, &restored.config, &restored.store.clock, &key)).unwrap();
     assert!(who.is_none(), "the key of the stolen laptop reads as {who:?}");
 }
 

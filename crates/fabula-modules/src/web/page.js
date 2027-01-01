@@ -6,6 +6,8 @@ import {
 } from "./words.js";
 
 const KEY = "fabula.key";
+/** Kept in place of a key where somebody signed in: what opens the page is then a cookie that no script can read. */
+const SIGNED_IN = "signed in";
 /** Words that links of this browser lead to, by their mark. They go when whoever reads signs out. */
 const WORDS = "fabula.words";
 const MOST_WORDS = 400;
@@ -69,7 +71,7 @@ class NoKey extends Error {}
 
 async function ask(path, body, signal) {
   const key = localStorage.getItem(KEY);
-  const headers = { authorization: `Bearer ${key}` };
+  const headers = key === SIGNED_IN ? { "x-fabula": "page" } : { authorization: `Bearer ${key}` };
   if (body) headers["content-type"] = "application/json";
   let answer;
   try {
@@ -110,7 +112,7 @@ function later(waiting, work) {
   work.then(
     (made) => part.replaceChildren(...[made].flat(9).filter(Boolean)),
     (error) => {
-      if (error instanceof NoKey) signOut("This key no longer opens anything.");
+      if (error instanceof NoKey) signOut(localStorage.getItem(KEY) === SIGNED_IN ? "You were signed out. Sign in again." : "This key no longer opens anything.");
       else if (error.name !== "AbortError") part.replaceChildren(trouble(error));
     },
   ).finally(() => part.removeAttribute("aria-busy"));
@@ -131,6 +133,7 @@ function forget() {
 
 /** Takes the key and what was kept beside it out of this browser. The other tabs hear of it. */
 function signOut(why) {
+  if (localStorage.getItem(KEY) === SIGNED_IN) fetch("/sign-out", { method: "POST", headers: { "x-fabula": "page" }, keepalive: true }).catch(() => {});
   localStorage.removeItem(KEY);
   localStorage.removeItem(WORDS);
   signIn(why);
@@ -144,10 +147,12 @@ function signIn(why) {
   const key = el("input", {
     id: "key", type: "password", autocomplete: "current-password", placeholder: "fab_…", required: true, spellcheck: "false",
   });
+  const other = el("div", {});
   const form = el("form", { class: "key" },
+    why && el("p", { class: "note", role: "alert" }, why),
+    other,
     el("label", { for: "key" }, "Your key"),
     el("div", { class: "beside" }, key, el("button", { type: "submit" }, "Open")),
-    why && el("p", { class: "note", role: "alert" }, why),
     el("p", { class: "dim" }, "Whoever runs Fabula makes one for you with ", el("code", {}, "fabula key add <your name>"),
       ". It stays in this browser until you sign out."));
   form.addEventListener("submit", (event) => {
@@ -157,6 +162,28 @@ function signIn(why) {
   });
   show(form);
   key.focus();
+  waysIn(other);
+}
+
+/** Where Fabula knows people by the account they have at work, that comes first. */
+async function waysIn(place) {
+  const { sign_in } = await fetch("/ways").then((answer) => answer.json()).catch(() => ({}));
+  if (sign_in) place.replaceChildren(el("p", { class: "way" }, el("a", { href: "/sign-in", class: "button" }, `Sign in with ${sign_in}`)));
+}
+
+/** They come back from signing in elsewhere with a word of how it went. */
+function backFrom() {
+  const how = new URLSearchParams(location.search).get("signed");
+  if (!how) return null;
+  history.replaceState(null, "", "/");
+  if (how === "in") {
+    localStorage.removeItem(WORDS);
+    localStorage.setItem(KEY, SIGNED_IN);
+    return null;
+  }
+  return how === "unknown"
+    ? "Fabula does not know the mail address of that account. Ask whoever runs it to add you with it."
+    : "Signing in did not work. Try it once more.";
 }
 
 async function start() {
@@ -168,7 +195,7 @@ async function start() {
     if (!tools.has("about")) return show(trouble(new Refused("This page needs the module `lookup`, which is off.")));
     here = { ...(await tool("about", {})).result, tools };
   } catch (error) {
-    if (error instanceof NoKey) return signOut("This key opens nothing. Is it complete?");
+    if (error instanceof NoKey) return signOut(localStorage.getItem(KEY) === SIGNED_IN ? "You were signed out. Sign in again." : "This key opens nothing. Is it complete?");
     return show(trouble(error));
   }
   company.textContent = here.company.name;
@@ -720,4 +747,6 @@ addEventListener("keydown", (event) => {
 });
 history.scrollRestoration = "manual";
 
-start();
+const why = backFrom();
+if (why) signIn(why);
+else start();

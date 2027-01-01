@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-CORE, MODULES = "crates/fabula-core/src", "crates/fabula-modules/src"
+CORE, MODULES, SERVER = "crates/fabula-core/src", "crates/fabula-modules/src", "crates/fabula-server/src"
 
 FAKE_QUOTE = """let found = found.unwrap_or_else(|_| {
         let words = "x".to_owned();
@@ -312,6 +312,24 @@ BREAKS = [
     ("a question for records never gets one", f"{MODULES}/reading/mod.rs",
      "!self.asked(kind, channel).is_empty()", 'kind == "conversation" && !self.asked(kind, channel).is_empty()',
      "fabula-modules brain"),
+    ("an account whose mail address nobody checked opens the page", f"{SERVER}/sign_in.rs",
+     'if told.email_verified != true && told.email_verified != "true" {', "if told.email_verified == 7 {",
+     "fabula-server serve"),
+    ("what another service was told of somebody opens the page", f"{SERVER}/sign_in.rs",
+     "if !for_us || told.nonce.as_deref() != Some(nonce) {", "if told.nonce.as_deref() != Some(nonce) {",
+     "fabula-server serve"),
+    ("somebody is signed in as another by an address sent to them", f"{SERVER}/sign_in.rs",
+     "if kept != Some(state.as_str()) {", "if kept == Some(\"-\") {",
+     "fabula-server serve"),
+    ("a page of another site asks as whoever is signed in", f"{SERVER}/sign_in.rs",
+     "        headers.get(OURS)?;\n", "",
+     "fabula-server serve"),
+    ("a browser stays signed in for ever", f"{CORE}/who.rs",
+     "(ends_at is null or ends_at > ?2)", "(ends_at is null or ends_at > '' or ?2 = '')",
+     "fabula-server serve"),
+    ("signing out leaves the key open", f"{SERVER}/sign_in.rs",
+     "brain.store.write(|tx| end_key(tx, &key))", "brain.store.write(|tx| end_key(tx, &key[1..]))",
+     "fabula-server serve"),
     ("small talk keeps a talk from all", f"{MODULES}/sorting.rs",
      ".filter(|one| one.weight == Weight::Told)", ".filter(|one| one.weight != Weight::Told || true)",
      "fabula-modules sorting"),

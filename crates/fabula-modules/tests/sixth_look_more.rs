@@ -154,7 +154,7 @@ fn a_copy_that_is_had_back_is_not_mixed_with_what_the_old_database_left() {
     let brain = Brain::open(config, &modules(&model), clock).unwrap();
     let now: i64 =
         brain.store.read(|db| Ok(db.query_row("select count(*) from item", [], |row| row.get(0))?)).unwrap();
-    let who = brain.store.read(|db| by_key(db, &brain.config, &key)).unwrap();
+    let who = brain.store.read(|db| by_key(db, &brain.config, &brain.store.clock, &key)).unwrap();
     let problems = fabula_core::store::problems(&folder.join("fabula.db")).unwrap();
     assert!(
         now == items && who.is_none() && problems.is_empty(),

@@ -29,6 +29,26 @@ hosts = ["brain.acme.example"]
 ```
 
 - The key stays in that browser until its reader signs out. `fabula key revoke ann` ends it everywhere.
+
+**With the account one has at work** nobody needs a key for the page. This takes any service that speaks OpenID Connect and says that the mail address is
+checked: Google, Okta, Keycloak and others. Make a web client there, with `https://brain.acme.example/signed-in` as the address to come back to:
+
+```toml
+[server.sign_in]
+issuer = "https://accounts.google.com"
+client_id = "….apps.googleusercontent.com"
+client_secret = "env:SIGN_IN_SECRET"
+address = "https://brain.acme.example"  # where people open the page
+days = 30                               # how long it stays open in a browser
+```
+
+- Who somebody is comes from there; what they may read comes from `people` in the config, by their mail address. An account that is not in it opens nothing.
+- What opens the page is then a cookie that no script can read, and it opens nothing but the page. An agent or a program needs a key, as before.
+- Signing out ends it, and so does `fabula key revoke ann`, in every browser. Whoever leaves the company is taken out of `people`: that an account was closed
+  elsewhere is seen only at the next time of signing in.
+- Microsoft's Entra does not say whether a mail address is checked, so it is refused. Put a service between that does.
+- Tried against a stand-in, not yet against a live one.
+
 - Tried in Chrome, on each change, and once in Safari's engine. Not yet in Firefox.
 - The page only reads. It has no button that changes, tells or sends anything.
 - `[modules] web = false` turns it off. MCP, HTTP and the command line go on.

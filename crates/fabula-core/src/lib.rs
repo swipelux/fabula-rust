@@ -41,4 +41,4 @@ pub use registry::{Answer, Asking, Manifest, Module, Registry, Setup, Tool};
 pub use rusqlite;
 pub use steps::{Done, ItemRef, Step};
 pub use store::Store;
-pub use who::{Who, by_key, keys, make_key, revoke_all_keys, revoke_keys};
+pub use who::{SIGNED_IN, Who, by_key, end_key, keys, make_key, make_session, revoke_all_keys, revoke_keys};

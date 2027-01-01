@@ -5,6 +5,7 @@ change with a minor version, and it says so here. The database always upgrades i
 
 ## Unreleased
 
+- **The page opens with the account one has at work** (`[server.sign_in]`, OpenID Connect): nobody needs a key for it then. Agents and programs still do.
 - **Questions, wherever they are asked:** a person says once how they want to be answered (the tool `prefer`), and it holds for them alone. With
   `[modules.ask.web]` a question may be answered from public pages too; the program lets out only words of the question and of the web itself.
 - **Answers in Slack** read the files that come with a question, and go on in a thread without being named again (`follow_hours`).

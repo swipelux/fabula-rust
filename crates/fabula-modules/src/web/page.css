@@ -32,6 +32,8 @@ button { font: inherit; color: var(--back); background: var(--text); border: 0; 
 button.quiet, #leave { color: inherit; background: none; border: 1px solid var(--line); padding: 6px 12px; font-size: 14px; }
 button.plain { color: var(--link); background: none; padding: 0; font-size: 15px; }
 button.plain:hover { text-decoration: underline; text-underline-offset: 3px; }
+.way { margin: 0 0 28px; }
+a.button { display: inline-block; color: var(--back); background: var(--text); border-radius: 10px; padding: 10px 18px; text-decoration: none; }
 button:disabled { opacity: .5; cursor: default; }
 #box { margin-bottom: 24px; }
 .key { max-width: 440px; margin: 12vh auto 0; }

@@ -77,3 +77,25 @@ export async function standIn() {
   await new Promise((up) => server.listen(0, "127.0.0.1", up));
   return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
+
+/** Says who somebody is, as the account one has at work does: whoever comes is `email`. */
+export async function accounts(email) {
+  let nonce = null;
+  const server = createServer((request, answer) => {
+    const here = `http://127.0.0.1:${server.address().port}`;
+    const { pathname, searchParams } = new URL(request.url, here);
+    if (pathname === "/auth") {
+      nonce = searchParams.get("nonce");
+      answer.writeHead(302, { location: `${searchParams.get("redirect_uri")}?code=yes&state=${searchParams.get("state")}` });
+      return answer.end();
+    }
+    const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const told = { iss: here, aud: "page", exp: Date.now() / 1000 + 600, nonce, email: email(), email_verified: true };
+    answer.setHeader("content-type", "application/json");
+    answer.end(JSON.stringify(pathname === "/token"
+      ? { id_token: `${part({})}.${part(told)}.seal` }
+      : { authorization_endpoint: `${here}/auth`, token_endpoint: `${here}/token` }));
+  });
+  await new Promise((up) => server.listen(0, "127.0.0.1", up));
+  return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+}
